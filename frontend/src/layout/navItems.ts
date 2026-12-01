@@ -1,0 +1,22 @@
+import type { Rol } from '../types';
+
+export interface NavItem {
+  key: string;
+  label: string;
+  roles: Rol[];
+}
+
+// Única fuente de verdad para qué roles pueden ver cada sección: la usan tanto el menú
+// (para no mostrar links a los que no tienen acceso) como las rutas (para bloquear el acceso
+// directo por URL) — así no hay forma de que queden desincronizados.
+export const NAV_ITEMS: NavItem[] = [
+  { key: '/inicio', label: 'Inicio', roles: ['DUENO', 'DEPOSITO', 'VENDEDOR', 'CLIENTE'] },
+  { key: '/auditoria', label: 'Auditoría', roles: ['DUENO'] },
+  { key: '/usuarios', label: 'Usuarios', roles: ['DUENO'] },
+];
+
+// Destino de redirect cuando el usuario entra a una ruta que no le corresponde (o hace login):
+// la primera sección de NAV_ITEMS que su rol puede ver.
+export function primeraRutaPermitida(hasRole: (...roles: Rol[]) => boolean): string {
+  return NAV_ITEMS.find((item) => hasRole(...item.roles))?.key ?? '/login';
+}

@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: distribuidora
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+
+app:
+  jwt:
+    expiration-minutes: 60
+
+server:
+  port: ${SERVER_PORT:8081}

@@ -31,7 +31,10 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 ### 3.1 Proveedores y listas semanales
 - **Proveedor**: datos básicos. Se pueden agregar más.
 - **Importación de lista** (Excel, una por proveedor, por separado): columnas código de barras, descripción, presentación, unidades por bulto, **precio por unidad**.
-- Cada importación crea una `ListaProveedor` (proveedor, fecha, vigencia) con sus ítems.
+- Cada importación crea una `ListaProveedor` (proveedor, fecha, estado) con sus ítems.
+- Estados de la lista: `VIGENTE` (es la que se ofrece al cliente) → `CERRADA`. Cuando ya no hace falta, la lista se **retira**: deja de ofrecerse, pero no se borra físicamente porque los pedidos ya tomados la referencian. Una sola lista vigente por proveedor; cargar la nueva retira la anterior.
+- La primera vez que aparece un producto, se carga con el nombre del Excel.
+- **Revisión de productos nuevos**: al importar, los productos que no estaban en nuestra base quedan marcados como `A_REVISAR` y aparecen en una bandeja para chequearlos (nombre, categoría, unidades por bulto) y marcarlos como revisados.
 - Al importar, cada fila se cruza con el catálogo por **(proveedor, código de barras)**:
   - existe → se actualiza costo/unidades por bulto; si la descripción cambió, se muestra como diferencia y se conserva el nombre nuestro (se puede aceptar el nuevo);
   - no existe → alta en el catálogo, sin categoría (queda para clasificar).
