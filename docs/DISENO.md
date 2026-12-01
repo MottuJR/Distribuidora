@@ -1,0 +1,104 @@
+# Sistema Distribuidora — Documento de diseño
+
+Estado: borrador v0.1 (2026-12-01). Basado en el ERP de panadería (`MottuJR/ERP`): mismo stack y arquitectura.
+
+## 1. Flujo semanal del negocio
+
+```
+Lun: llegan las listas de los proveedores (Mariano Max, Baggio, ...)
+      → se importan → se arma el catálogo de venta de la semana
+Lun–Mar tarde: vendedores toman pedidos de clientes con ese catálogo
+Mar tarde: CIERRE de toma de pedidos
+      → compra sugerida por proveedor (unidades pedidas redondeadas a bulto)
+      → se le compra a cada proveedor
+Entrega del proveedor: llega la mercadería + PDF con lo realmente facturado
+      → se compara pedido vs. entregado → se ajustan pedidos/remitos de clientes
+Reparto: el vendedor/repartidor entrega con remito y cobra (o queda a cuenta)
+Sobrantes de bulto: se intentan vender; lo que no, queda en stock
+```
+
+## 2. Roles
+
+| Rol | Puede |
+|---|---|
+| `DUENO` | Todo: configuración, precios, gastos, empleados, reportes. También vende y reparte. |
+| `DEPOSITO` | Importar listas, recepción de mercadería, stock, consumos. |
+| `VENDEDOR` | Tomar pedidos, repartir, cobrar, ver sus clientes. (Vendedor = repartidor.) |
+| `CLIENTE` | Ver su historial de pedidos, remitos y saldo. (Pedido online por WhatsApp/link: fuera de alcance por ahora.) |
+
+## 3. Módulos
+
+### 3.1 Proveedores y listas semanales
+- **Proveedor**: datos básicos. Se pueden agregar más.
+- **Importación de lista** (Excel, una por proveedor, por separado): columnas código de barras, descripción, presentación, unidades por bulto, **precio por unidad**.
+- Cada importación crea una `ListaProveedor` (proveedor, fecha, vigencia) con sus ítems.
+- Al importar, cada fila se cruza con el catálogo por **(proveedor, código de barras)**:
+  - existe → se actualiza costo/unidades por bulto; si la descripción cambió, se muestra como diferencia y se conserva el nombre nuestro (se puede aceptar el nuevo);
+  - no existe → alta en el catálogo, sin categoría (queda para clasificar).
+- Vista previa antes de confirmar: nuevos, cambios de precio, cambios de nombre, productos que dejaron de venir.
+
+### 3.2 Catálogo histórico de productos
+- Todos los productos que alguna vez vinieron en una lista, aunque esta semana no estén.
+- Campos: proveedor, código de barras, nombre (editable, nuestro), presentación, unidades por bulto, categoría, último costo, historial de costos por lista.
+- **Categorías**: las arma la distribuidora (ABM propio).
+- Un producto está **disponible para vender** solo si figura en la lista vigente de su proveedor, o si tiene stock.
+
+### 3.3 Precios de venta
+- Precio de venta = costo por unidad × (1 + margen %).
+- Margen con prioridad: **por producto** > **por categoría** > **general**.
+- El precio queda congelado en cada línea del pedido al momento de tomarlo.
+
+### 3.4 Pedidos de clientes
+- Los toma el vendedor sobre el catálogo de la semana (todos los proveedores juntos).
+- Cada línea: producto + cantidad en **bultos y/o unidades**; internamente se guarda en unidades.
+- Estados: `BORRADOR` → `CONFIRMADO` → `EN_REPARTO` → `ENTREGADO` (o `CANCELADO`).
+- Se puede modificar después del cierre si el proveedor no entregó algo (queda auditado).
+- **Remito** imprimible/PDF por pedido, con lo efectivamente entregado.
+- Historial de pedidos por cliente (trazabilidad).
+
+### 3.5 Compras a proveedores y recepción
+- Al cierre (martes tarde) el sistema arma la **compra sugerida por proveedor**: suma de unidades pedidas, redondeada hacia arriba al bulto, mostrando el sobrante por producto.
+- Recepción: se carga lo que llegó realmente (a mano o desde el PDF del proveedor) y se compara contra lo comprado.
+- Faltantes → el sistema señala qué pedidos de clientes quedan afectados para ajustarlos.
+- Lo recibido entra a stock; lo entregado a clientes sale.
+
+### 3.6 Stock
+- Hoy debería quedar en cero salvo sobrantes de bulto; el módulo existe igual porque van a empezar a tener stock.
+- Movimientos con historial (compra, entrega, ajuste, consumo interno). Un solo depósito por ahora.
+- Los productos con stock se pueden vender aunque no estén en la lista de la semana.
+
+### 3.7 Clientes y cuenta corriente
+- Datos básicos, **ninguno obligatorio** salvo el nombre: nombre/comercio, teléfono, dirección, CUIT, notas.
+- Cuenta corriente: saldo = pedidos entregados − pagos. Puede quedar deuda o saldo a favor.
+- Historial de pedidos, remitos y pagos.
+
+### 3.8 Cobros
+- Un pago puede combinar **efectivo + una o más transferencias**.
+- Cada transferencia: cuenta destino (de la distribuidora o de terceros conocidos, ABM de cuentas), fecha, monto y **comprobante adjunto** (imagen/PDF).
+- Cada pago queda registrado con quién lo cobró.
+
+### 3.9 Empleados
+- Pago **semanal**. Cuenta por empleado con movimientos: sueldo devengado, pagos, adelantos, deudas, **consumos de depósito**.
+- Los consumos se anotan; el dueño decide si los descuenta o los anula (con trazabilidad, nada se borra).
+- Los pagos y descuentos impactan en ingresos/egresos.
+
+### 3.10 Gastos y finanzas
+- Gastos con categoría (transporte, luz, alquiler, etc.), fecha, monto, medio de pago.
+- Panel de rendimiento por **día / semana / mes**: ingresos (cobros), egresos (compras, gastos, sueldos), deuda de clientes, lo que se les debe a empleados. Se pueden activar o desactivar series para comparar.
+- Gráficos: productos más vendidos, margen por producto/categoría, evolución de ingresos y egresos.
+- Reportes calculados al vuelo (no se persisten), igual que en el ERP base.
+
+## 4. Fuera de alcance (por ahora)
+- Pedidos por WhatsApp o link para clientes.
+- Precios distintos por cliente.
+- Facturación electrónica (ARCA): el modelo de pedido/remito tiene que permitir agregarla después.
+- Varios depósitos, lotes, vencimientos.
+
+## 5. Pendientes
+- [ ] Excel original de cada proveedor (el ejemplo recibido, "LISTA ALMACEN", es un PDF de ~1.110 productos).
+- [ ] Ejemplo del PDF de entrega del proveedor, para ver si se puede importar automáticamente.
+- [ ] ¿Las cantidades al cliente son siempre unidades enteras? (supuesto: sí).
+- [ ] Un mismo producto (mismo código de barras) en dos proveedores: ¿se trata como un producto o dos? (supuesto: dos, uno por proveedor).
+
+## 6. Stack
+Igual que el ERP base: Java 21 + Spring Boot + JPA + PostgreSQL 16 + Flyway + JWT; React + TypeScript + Vite + Ant Design + Recharts. Puertos distintos a la panadería para poder correr los dos a la vez.
