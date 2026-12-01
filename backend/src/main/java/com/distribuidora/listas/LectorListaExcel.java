@@ -17,43 +17,66 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.Normalizer;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
  * Lee la lista semanal de un proveedor desde un Excel (.xlsx o .xls).
  *
- * <p>No depende de una posición fija de columnas: busca en las primeras filas la fila de
- * encabezados (la que tiene "código" y "descripción") y ubica cada columna por su título.
- * Si la columna de precio no tiene título (pasa en la lista de ejemplo, donde el precio va
- * después de una columna "$"), toma la última columna con valores numéricos.
+ * <p>Recorre <b>todas las hojas</b> (la lista del mayorista viene separada en ALMACEN, BEBIDAS,
+ * LIMP Y PERF...); el nombre de la hoja queda como "rubro" del producto. Una hoja sin fila de
+ * encabezados se ignora.
+ *
+ * <p>No depende de una posición fija de columnas: busca en las primeras filas de cada hoja la fila
+ * de encabezados (la que tiene "código" y "descripción") y ubica cada columna por su título. Si la
+ * columna de precio no tiene título (pasa en la lista impresa), toma la última columna con números
+ * después de la de bulto.
  */
 @Component
 public class LectorListaExcel {
 
     private static final int FILAS_A_BUSCAR_ENCABEZADO = 30;
+    private static final int ESCALA_COSTO = 4;
     private static final Pattern MILES_CON_PUNTO = Pattern.compile("^\\d{1,3}(\\.\\d{3})+$");
 
-    public record ErrorFila(int numeroFila, String mensaje) {
+    public record ErrorFila(String hoja, int numeroFila, String mensaje) {
     }
 
-    public record Resultado(List<FilaLista> filas, List<ErrorFila> errores) {
+    public record Resultado(List<FilaLista> filas, List<ErrorFila> errores, List<String> hojasLeidas) {
     }
 
-    private record Columnas(int codigo, int descripcion, int presentacion, int bulto, int precio) {
+    private record Columnas(int codigo, int descripcion, int presentacion, int bulto, int precio, int stock) {
     }
 
     private final DataFormatter formatter = new DataFormatter(Locale.ROOT);
 
     public Resultado leer(InputStream archivo) {
         try (Workbook workbook = WorkbookFactory.create(archivo)) {
-            Sheet hoja = workbook.getSheetAt(0);
-            int filaEncabezado = buscarFilaEncabezado(hoja);
-            Columnas columnas = ubicarColumnas(hoja, filaEncabezado);
-            return leerFilas(hoja, filaEncabezado, columnas);
+            List<FilaLista> filas = new ArrayList<>();
+            List<ErrorFila> errores = new ArrayList<>();
+            List<String> hojasLeidas = new ArrayList<>();
+            Map<String, String> codigosVistos = new HashMap<>(); // código -> "hoja fila N"
+
+            for (Sheet hoja : workbook) {
+                int filaEncabezado = buscarFilaEncabezado(hoja);
+                if (filaEncabezado < 0) {
+                    continue;
+                }
+                Columnas columnas = ubicarColumnas(hoja, filaEncabezado);
+                leerFilas(hoja, filaEncabezado, columnas, filas, errores, codigosVistos);
+                hojasLeidas.add(hoja.getSheetName().trim());
+            }
+            if (hojasLeidas.isEmpty()) {
+                throw new ValidacionNegocioException(
+                        "No se encontró la fila de encabezados (con columnas \"Código\" y \"Descripción\") en ninguna hoja");
+            }
+            if (filas.isEmpty()) {
+                throw new ValidacionNegocioException("La lista no tiene ningún producto válido");
+            }
+            return new Resultado(filas, errores, hojasLeidas);
         } catch (IOException | RuntimeException e) {
             if (e instanceof ValidacionNegocioException v) {
                 throw v;
@@ -64,7 +87,7 @@ public class LectorListaExcel {
 
     private int buscarFilaEncabezado(Sheet hoja) {
         int ultima = Math.min(hoja.getLastRowNum(), FILAS_A_BUSCAR_ENCABEZADO);
-        for (int i = hoja.getFirstRowNum(); i <= ultima; i++) {
+        for (int i = Math.max(hoja.getFirstRowNum(), 0); i <= ultima; i++) {
             Row fila = hoja.getRow(i);
             if (fila == null) {
                 continue;
@@ -80,12 +103,11 @@ public class LectorListaExcel {
                 return i;
             }
         }
-        throw new ValidacionNegocioException(
-                "No se encontró la fila de encabezados (con columnas \"Código\" y \"Descripción\")");
+        return -1;
     }
 
     private Columnas ubicarColumnas(Sheet hoja, int filaEncabezado) {
-        int codigo = -1, descripcion = -1, presentacion = -1, bulto = -1, precio = -1;
+        int codigo = -1, descripcion = -1, presentacion = -1, bulto = -1, precio = -1, stock = -1;
         for (Cell celda : hoja.getRow(filaEncabezado)) {
             String texto = normalizar(texto(celda));
             int col = celda.getColumnIndex();
@@ -98,22 +120,25 @@ public class LectorListaExcel {
                 descripcion = col;
             } else if (presentacion < 0 && texto.contains("present")) {
                 presentacion = col;
-            } else if (bulto < 0 && texto.contains("bulto")) {
+            } else if (bulto < 0 && texto.contains("bulto") && !texto.contains("pallet")) {
                 bulto = col;
             } else if (precio < 0 && (texto.contains("precio") || texto.contains("costo") || texto.contains("importe"))) {
                 precio = col;
+            } else if (stock < 0 && texto.startsWith("stock")) {
+                stock = col;
             }
         }
+        String nombreHoja = hoja.getSheetName().trim();
         if (bulto < 0) {
-            throw new ValidacionNegocioException("No se encontró la columna de unidades por bulto");
+            throw new ValidacionNegocioException("Hoja " + nombreHoja + ": no se encontró la columna de unidades por bulto");
         }
         if (precio < 0) {
             precio = ultimaColumnaNumerica(hoja, filaEncabezado, bulto);
         }
         if (precio < 0) {
-            throw new ValidacionNegocioException("No se encontró la columna de precio");
+            throw new ValidacionNegocioException("Hoja " + nombreHoja + ": no se encontró la columna de precio");
         }
-        return new Columnas(codigo, descripcion, presentacion, bulto, precio);
+        return new Columnas(codigo, descripcion, presentacion, bulto, precio, stock);
     }
 
     /** La columna más a la derecha (después de la de bulto) con un número en las primeras filas de datos. */
@@ -135,11 +160,9 @@ public class LectorListaExcel {
         return mejor;
     }
 
-    private Resultado leerFilas(Sheet hoja, int filaEncabezado, Columnas c) {
-        List<FilaLista> filas = new ArrayList<>();
-        List<ErrorFila> errores = new ArrayList<>();
-        Set<String> codigosVistos = new HashSet<>();
-
+    private void leerFilas(Sheet hoja, int filaEncabezado, Columnas c, List<FilaLista> filas,
+                           List<ErrorFila> errores, Map<String, String> codigosVistos) {
+        String rubro = hoja.getSheetName().trim();
         for (int i = filaEncabezado + 1; i <= hoja.getLastRowNum(); i++) {
             Row fila = hoja.getRow(i);
             if (fila == null) {
@@ -152,36 +175,36 @@ public class LectorListaExcel {
                 continue; // fila vacía o de separación
             }
             if (codigo.isEmpty()) {
-                errores.add(new ErrorFila(numeroFila, "Sin código de barras: " + descripcion));
+                errores.add(new ErrorFila(rubro, numeroFila, "Sin código de barras: " + descripcion));
                 continue;
             }
             if (descripcion.isEmpty()) {
-                errores.add(new ErrorFila(numeroFila, "Sin descripción (código " + codigo + ")"));
+                errores.add(new ErrorFila(rubro, numeroFila, "Sin descripción (código " + codigo + ")"));
                 continue;
             }
             BigDecimal bultoDecimal = parsearDecimal(fila.getCell(c.bulto()));
             if (bultoDecimal == null || bultoDecimal.signum() <= 0 || bultoDecimal.stripTrailingZeros().scale() > 0) {
-                errores.add(new ErrorFila(numeroFila, "Unidades por bulto inválidas: " + descripcion));
+                errores.add(new ErrorFila(rubro, numeroFila, "Unidades por bulto inválidas: " + descripcion));
                 continue;
             }
             BigDecimal precio = parsearDecimal(fila.getCell(c.precio()));
             if (precio == null || precio.signum() < 0) {
-                errores.add(new ErrorFila(numeroFila, "Precio inválido: " + descripcion));
+                errores.add(new ErrorFila(rubro, numeroFila, "Precio inválido: " + descripcion));
                 continue;
             }
-            if (!codigosVistos.add(codigo)) {
-                errores.add(new ErrorFila(numeroFila, "Código repetido en la lista: " + codigo + " (" + descripcion + ")"));
+            String ubicacion = rubro + " fila " + numeroFila;
+            String anterior = codigosVistos.putIfAbsent(codigo, ubicacion);
+            if (anterior != null) {
+                errores.add(new ErrorFila(rubro, numeroFila,
+                        "Código " + codigo + " repetido (ya estaba en " + anterior + "): " + descripcion));
                 continue;
             }
             String presentacion = c.presentacion() < 0 ? "" : limpiar(texto(fila.getCell(c.presentacion())));
-            filas.add(new FilaLista(numeroFila, codigo, truncar(descripcion, 200),
+            boolean conStock = c.stock() < 0 || !normalizar(texto(fila.getCell(c.stock()))).startsWith("n");
+            filas.add(new FilaLista(rubro, numeroFila, codigo, truncar(descripcion, 200),
                     presentacion.isEmpty() || presentacion.equals("-") ? null : truncar(presentacion, 60),
-                    bultoDecimal.intValueExact(), precio.setScale(2, RoundingMode.HALF_UP)));
+                    bultoDecimal.intValueExact(), precio.setScale(ESCALA_COSTO, RoundingMode.HALF_UP), conStock));
         }
-        if (filas.isEmpty()) {
-            throw new ValidacionNegocioException("La lista no tiene ningún producto válido");
-        }
-        return new Resultado(filas, errores);
     }
 
     private String codigo(Cell celda) {

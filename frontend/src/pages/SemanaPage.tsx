@@ -15,6 +15,7 @@ export function SemanaPage() {
   const [busqueda, setBusqueda] = useState('');
   const [proveedor, setProveedor] = useState<string>();
   const [categoria, setCategoria] = useState<string>();
+  const [rubro, setRubro] = useState<string>();
 
   useEffect(() => {
     catalogoDeLaSemana()
@@ -24,6 +25,10 @@ export function SemanaPage() {
   }, []);
 
   const proveedores = useMemo(() => [...new Set(items.map((i) => i.proveedorNombre))].sort(), [items]);
+  const rubros = useMemo(
+    () => [...new Set(items.map((i) => i.rubro).filter((r): r is string => r != null))].sort(),
+    [items],
+  );
   const categorias = useMemo(
     () => [...new Set(items.map((i) => i.categoriaNombre).filter((c): c is string => c != null))].sort(),
     [items],
@@ -35,12 +40,21 @@ export function SemanaPage() {
       (i) =>
         (!proveedor || i.proveedorNombre === proveedor) &&
         (!categoria || i.categoriaNombre === categoria) &&
+        (!rubro || i.rubro === rubro) &&
         (!texto || normalizar(i.nombre).includes(texto) || i.codigoBarras.includes(texto)),
     );
-  }, [items, busqueda, proveedor, categoria]);
+  }, [items, busqueda, proveedor, categoria, rubro]);
 
   const columnas: ColumnsType<ItemLista> = [
-    { title: 'Producto', dataIndex: 'nombre' },
+    {
+      title: 'Producto',
+      dataIndex: 'nombre',
+      render: (n: string, i) => (
+        <>
+          {n} {!i.stockProveedor && <Tag color="red">Sin stock en el proveedor</Tag>}
+        </>
+      ),
+    },
     { title: 'Presentación', dataIndex: 'presentacion', render: (v) => v ?? '—' },
     { title: 'Proveedor', dataIndex: 'proveedorNombre' },
     { title: 'Categoría', dataIndex: 'categoriaNombre', render: (v) => v ?? '—' },
@@ -80,6 +94,8 @@ export function SemanaPage() {
             value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
           <Select allowClear placeholder="Proveedor" style={{ width: 200 }} value={proveedor} onChange={setProveedor}
             options={proveedores.map((p) => ({ value: p, label: p }))} />
+          <Select allowClear placeholder="Rubro" style={{ width: 160 }} value={rubro} onChange={setRubro}
+            options={rubros.map((r) => ({ value: r, label: r }))} />
           <Select allowClear placeholder="Categoría" style={{ width: 200 }} value={categoria} onChange={setCategoria}
             options={categorias.map((c) => ({ value: c, label: c }))} />
         </Flex>

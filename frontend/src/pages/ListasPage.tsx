@@ -13,8 +13,9 @@ import type { FilaPrevia, ItemLista, ListaProveedor, Proveedor, ResultadoImporta
 import { formatearFecha, formatearPesos } from '../utils/formato';
 
 const columnasPrevia: ColumnsType<FilaPrevia> = [
-  { title: 'Fila', dataIndex: 'numeroFila', width: 70 },
-  { title: 'Código', dataIndex: 'codigoBarras', width: 150 },
+  { title: 'Hoja', dataIndex: 'rubro', width: 110 },
+  { title: 'Fila', dataIndex: 'numeroFila', width: 60 },
+  { title: 'Código', dataIndex: 'codigoBarras', width: 140 },
   {
     title: 'Descripción (proveedor)',
     dataIndex: 'descripcion',
@@ -29,6 +30,12 @@ const columnasPrevia: ColumnsType<FilaPrevia> = [
       ),
   },
   { title: 'Nuestro nombre', dataIndex: 'nombreActual', render: (v) => v ?? '—' },
+  {
+    title: 'Stock',
+    dataIndex: 'stockProveedor',
+    width: 90,
+    render: (s: boolean) => (s ? null : <Tag color="red">Sin stock</Tag>),
+  },
   { title: 'Presentación', dataIndex: 'presentacion', render: (v) => v ?? '—' },
   {
     title: 'U. x bulto',
@@ -266,12 +273,14 @@ export function ListasPage() {
               </Popconfirm>
             }
           >
+            <Typography.Paragraph type="secondary">Hojas leídas: {previa.hojasLeidas.join(', ')}</Typography.Paragraph>
             <Flex gap={32} wrap style={{ marginBottom: 16 }}>
               <Statistic title="Productos válidos" value={previa.totalFilas} />
               <Statistic title="Nuevos" value={previa.nuevos.length} />
               <Statistic title="Cambian de precio" value={previa.cambiosPrecio.length} />
               <Statistic title="Sin cambios" value={previa.sinCambios} />
               <Statistic title="Dejan de venir" value={previa.noVienen.length} />
+              <Statistic title="Sin stock en el proveedor" value={previa.sinStockProveedor} />
               <Statistic
                 title="Filas con error"
                 value={previa.errores.length}
@@ -284,7 +293,7 @@ export function ListasPage() {
                   key: p.key,
                   label: p.label,
                   children: (
-                    <Table size="small" columns={columnasPrevia} dataSource={p.filas} rowKey="numeroFila"
+                    <Table size="small" columns={columnasPrevia} dataSource={p.filas} rowKey="codigoBarras"
                       pagination={{ pageSize: 50, showSizeChanger: false }} />
                   ),
                 })),
@@ -300,8 +309,8 @@ export function ListasPage() {
                   key: 'errores',
                   label: `Errores (${previa.errores.length})`,
                   children: (
-                    <Table size="small" rowKey="numeroFila" dataSource={previa.errores} pagination={{ pageSize: 50 }}
-                      columns={[{ title: 'Fila', dataIndex: 'numeroFila', width: 70 }, { title: 'Problema', dataIndex: 'mensaje' }]} />
+                    <Table size="small" rowKey={(e) => e.hoja + e.numeroFila} dataSource={previa.errores} pagination={{ pageSize: 50 }}
+                      columns={[{ title: 'Hoja', dataIndex: 'hoja', width: 110 }, { title: 'Fila', dataIndex: 'numeroFila', width: 60 }, { title: 'Problema', dataIndex: 'mensaje' }]} />
                   ),
                 },
               ]}

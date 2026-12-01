@@ -6,6 +6,7 @@ export interface FiltroProductos {
   categoriaId?: number;
   sinCategoria?: boolean;
   estado?: EstadoRevision;
+  rubro?: string;
 }
 
 export interface ActualizarProductoPayload {

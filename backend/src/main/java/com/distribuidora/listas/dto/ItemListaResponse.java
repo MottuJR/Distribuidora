@@ -20,6 +20,8 @@ public record ItemListaResponse(
         int unidadesPorBulto,
         BigDecimal costoUnitario,
         BigDecimal costoBulto,
+        String rubro,
+        boolean stockProveedor,
         Long categoriaId,
         String categoriaNombre,
         EstadoRevision estadoRevision,

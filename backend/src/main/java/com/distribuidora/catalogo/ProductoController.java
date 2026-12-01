@@ -34,8 +34,9 @@ public class ProductoController {
                                          @RequestParam(required = false) Long categoriaId,
                                          @RequestParam(defaultValue = "false") boolean sinCategoria,
                                          @RequestParam(required = false) EstadoRevision estado,
+                                         @RequestParam(required = false) String rubro,
                                          @RequestParam(required = false) String q) {
-        return productoService.buscar(proveedorId, categoriaId, sinCategoria, estado, q);
+        return productoService.buscar(proveedorId, categoriaId, sinCategoria, estado, rubro, q);
     }
 
     @GetMapping("/a-revisar/cantidad")

@@ -50,8 +50,16 @@ public class Producto extends Auditable {
     private int unidadesPorBulto;
 
     /** Costo por unidad de la última lista. */
-    @Column(name = "costo_unitario", nullable = false, precision = 12, scale = 2)
+    @Column(name = "costo_unitario", nullable = false, precision = 14, scale = 4)
     private BigDecimal costoUnitario;
+
+    /** Hoja de la lista del proveedor donde vino la última vez (ALMACEN, BEBIDAS, ...). */
+    @Column(length = 60)
+    private String rubro;
+
+    /** false si en la última lista el proveedor lo marcó sin stock. */
+    @Column(name = "stock_proveedor", nullable = false)
+    private boolean stockProveedor = true;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "categoria_id")
@@ -95,6 +103,10 @@ public class Producto extends Auditable {
     public void setUnidadesPorBulto(int unidadesPorBulto) { this.unidadesPorBulto = unidadesPorBulto; }
     public BigDecimal getCostoUnitario() { return costoUnitario; }
     public void setCostoUnitario(BigDecimal costoUnitario) { this.costoUnitario = costoUnitario; }
+    public String getRubro() { return rubro; }
+    public void setRubro(String rubro) { this.rubro = rubro; }
+    public boolean isStockProveedor() { return stockProveedor; }
+    public void setStockProveedor(boolean stockProveedor) { this.stockProveedor = stockProveedor; }
     public Categoria getCategoria() { return categoria; }
     public void setCategoria(Categoria categoria) { this.categoria = categoria; }
     public BigDecimal getMargenPorcentaje() { return margenPorcentaje; }

@@ -95,7 +95,8 @@ public class ListaService {
         Optional<ListaProveedor> vigente = listaRepository.findByProveedorIdAndEstado(proveedorId, EstadoLista.VIGENTE);
         List<ProductoAusente> noVienen = vigente.map(l -> ausentes(l, codigos(leido.filas()))).orElse(List.of());
 
-        return new VistaPreviaLista(proveedor.getId(), proveedor.getNombre(), leido.filas().size(), nuevos,
+        return new VistaPreviaLista(proveedor.getId(), proveedor.getNombre(), leido.hojasLeidas(), leido.filas().size(),
+                (int) leido.filas().stream().filter(f -> !f.stockProveedor()).count(), nuevos,
                 cambiosPrecio, cambiosNombre, cambiosBulto, sinCambios, noVienen, leido.errores(),
                 vigente.map(ListaProveedor::getId).orElse(null));
     }
@@ -219,17 +220,18 @@ public class ListaService {
                 .orElse(i.getCostoUnitario());
         return new ItemListaResponse(i.getId(), i.getLista().getId(), p.getId(), proveedor.getId(), proveedor.getNombre(),
                 p.getCodigoBarras(), p.getNombre(), i.getPresentacion(), i.getUnidadesPorBulto(), i.getCostoUnitario(),
-                i.getCostoUnitario().multiply(BigDecimal.valueOf(i.getUnidadesPorBulto())),
+                i.getCostoUnitario().multiply(BigDecimal.valueOf(i.getUnidadesPorBulto())).setScale(2, java.math.RoundingMode.HALF_UP),
+                i.getRubro(), i.isStockProveedor(),
                 p.getCategoria() != null ? p.getCategoria().getId() : null,
                 p.getCategoria() != null ? p.getCategoria().getNombre() : null,
                 p.getEstadoRevision(), mejor, mismos.size());
     }
 
     private static FilaPrevia previa(FilaLista fila, Producto p) {
-        return new FilaPrevia(fila.numeroFila(), p != null ? p.getId() : null, fila.codigoBarras(), fila.descripcion(),
+        return new FilaPrevia(fila.rubro(), fila.numeroFila(), p != null ? p.getId() : null, fila.codigoBarras(), fila.descripcion(),
                 p != null ? p.getNombre() : null, p != null ? p.getNombreProveedor() : null, fila.presentacion(),
                 fila.unidadesPorBulto(), p != null ? p.getUnidadesPorBulto() : null, fila.costoUnitario(),
-                p != null ? p.getCostoUnitario() : null);
+                p != null ? p.getCostoUnitario() : null, fila.stockProveedor());
     }
 
     private static Set<String> codigos(List<FilaLista> filas) {

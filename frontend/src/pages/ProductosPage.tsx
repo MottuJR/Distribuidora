@@ -32,6 +32,7 @@ export function ProductosPage() {
   const [proveedorId, setProveedorId] = useState<number>();
   const [categoriaId, setCategoriaId] = useState<number>();
   const [sinCategoria, setSinCategoria] = useState(false);
+  const [rubro, setRubro] = useState<string>();
   const [busqueda, setBusqueda] = useState('');
 
   const [seleccion, setSeleccion] = useState<number[]>([]);
@@ -49,11 +50,12 @@ export function ProductosPage() {
       categoriaId,
       sinCategoria: sinCategoria || undefined,
       estado: estado === 'TODOS' ? undefined : estado,
+      rubro,
     })
       .then(setProductos)
       .catch((err) => message.error(mensajeDeError(err, 'No se pudieron cargar los productos')))
       .finally(() => setCargando(false));
-  }, [proveedorId, categoriaId, sinCategoria, estado]);
+  }, [proveedorId, categoriaId, sinCategoria, estado, rubro]);
 
   useEffect(cargar, [cargar]);
 
@@ -69,6 +71,14 @@ export function ProductosPage() {
       (p) => normalizar(p.nombre).includes(texto) || normalizar(p.nombreProveedor).includes(texto) || p.codigoBarras.includes(texto),
     );
   }, [productos, busqueda]);
+
+  // Los rubros salen de las hojas del Excel del proveedor (ALMACEN, BEBIDAS, ...).
+  const [rubros, setRubros] = useState<string[]>([]);
+  useEffect(() => {
+    buscarProductos({})
+      .then((ps) => setRubros([...new Set(ps.map((p) => p.rubro).filter((r): r is string => r != null))].sort()))
+      .catch(() => undefined);
+  }, []);
 
   const opcionesCategorias = categorias.filter((c) => c.activo).map((c) => ({ value: c.id, label: c.nombre }));
 
@@ -146,10 +156,21 @@ export function ProductosPage() {
       ),
     },
     { title: 'Proveedor', dataIndex: 'proveedorNombre' },
+    { title: 'Rubro', dataIndex: 'rubro', render: (v) => v ?? '—' },
     { title: 'Código', dataIndex: 'codigoBarras', width: 140 },
     { title: 'Presentación', dataIndex: 'presentacion', render: (v) => v ?? '—' },
     { title: 'U. x bulto', dataIndex: 'unidadesPorBulto', width: 90, align: 'right' },
-    { title: 'Último costo', dataIndex: 'costoUnitario', align: 'right', render: formatearPesos },
+    {
+      title: 'Último costo',
+      dataIndex: 'costoUnitario',
+      align: 'right',
+      render: (c: number, p) => (
+        <>
+          {formatearPesos(c)}
+          {!p.stockProveedor && <div><Tag color="red" style={{ marginInlineEnd: 0 }}>Sin stock</Tag></div>}
+        </>
+      ),
+    },
     { title: 'Categoría', dataIndex: 'categoriaNombre', render: (v) => v ?? <Typography.Text type="secondary">—</Typography.Text> },
     {
       title: 'Estado',
@@ -174,6 +195,8 @@ export function ProductosPage() {
           />
           <Select allowClear placeholder="Proveedor" style={{ width: 200 }} value={proveedorId} onChange={setProveedorId}
             options={proveedores.map((p) => ({ value: p.id, label: p.nombre }))} />
+          <Select allowClear placeholder="Rubro" style={{ width: 160 }} value={rubro} onChange={setRubro}
+            options={rubros.map((r) => ({ value: r, label: r }))} />
           <Select allowClear placeholder="Categoría" style={{ width: 200 }} value={categoriaId} disabled={sinCategoria}
             onChange={setCategoriaId} options={opcionesCategorias} />
           <Checkbox checked={sinCategoria} onChange={(e) => setSinCategoria(e.target.checked)}>Sin categoría</Checkbox>

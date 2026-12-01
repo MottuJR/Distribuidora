@@ -51,6 +51,36 @@ class LectorListaExcelTest {
     }
 
     @Test
+    void leeTodasLasHojasDelFormatoDelMayorista() throws Exception {
+        java.util.Map<String, Object[][]> hojas = new java.util.LinkedHashMap<>();
+        hojas.put("ALMACEN", new Object[][]{
+                {"7792180007988", "ACEITE CAÑUELAS GIRASOL BIDON", "5 LTS.", 4, 15988.1755, "Si"},
+                {7792180005205d, "ACEITE CAÑUELAS OLIVA E.VIRGEN SUAVE", "500 cc.PET", 6, 8776.5261, "Si"}});
+        hojas.put("BEBIDAS", new Object[][]{
+                {7799155000791d, "AGUA LEVITE CERO MANZANA S/GAS", "2250 CC", 6, 2113.3302, "No"},
+                {"7792180007988", "REPETIDO EN OTRA HOJA", "1 L", 6, 100, "Si"}});
+        hojas.put("Notas", new Object[0][]);
+
+        LectorListaExcel.Resultado r = lector.leer(new ByteArrayInputStream(ExcelDePrueba.formatoMayorista(hojas)));
+
+        assertThat(r.hojasLeidas()).containsExactly("ALMACEN", "BEBIDAS", "Notas");
+        assertThat(r.filas()).extracting(FilaLista::codigoBarras)
+                .containsExactly("7792180007988", "7792180005205", "7799155000791");
+        FilaLista bidon = r.filas().get(0);
+        assertThat(bidon.rubro()).isEqualTo("ALMACEN");
+        assertThat(bidon.unidadesPorBulto()).isEqualTo(4); // no confunde "Bultos x Pallet" con "U. x Bulto"
+        assertThat(bidon.costoUnitario()).isEqualByComparingTo("15988.1755");
+        assertThat(bidon.stockProveedor()).isTrue();
+        FilaLista agua = r.filas().get(2);
+        assertThat(agua.rubro()).isEqualTo("BEBIDAS");
+        assertThat(agua.stockProveedor()).isFalse();
+        assertThat(r.errores()).singleElement().satisfies(e -> {
+            assertThat(e.hoja()).isEqualTo("BEBIDAS");
+            assertThat(e.mensaje()).contains("ALMACEN fila 2");
+        });
+    }
+
+    @Test
     void rechazaArchivoQueNoEsExcel() {
         assertThatThrownBy(() -> lector.leer(new ByteArrayInputStream("hola".getBytes())))
                 .isInstanceOf(ValidacionNegocioException.class);

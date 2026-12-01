@@ -31,8 +31,13 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 ### 3.1 Proveedores y listas semanales
 - **Proveedor**: datos básicos. Se pueden agregar más.
 - **Importación de lista** (Excel, una por proveedor, por separado): columnas código de barras, descripción, presentación, unidades por bulto, **precio por unidad**.
+- **Formato real del mayorista** (archivos `LISTA 2*.xlsx`, unos 2.250 productos por semana): 3 hojas (`ALMACEN`, `BEBIDAS`, `LIMP Y PERF`) con las columnas `Descripción | Presentación | U. x Bulto | PRECIO | Bultos x Pallet | Bultos x Base Pallet | Stock CD | Código de Barra | PEDIDO`. El precio viene con 4 decimales.
+  - La hoja se guarda como **rubro** del producto (sirve para filtrar y para asignar categorías en lote). Las categorías las arma la distribuidora.
+  - `Stock CD` = No → el producto se importa igual, marcado "sin stock en el proveedor". *Pendiente: ¿se puede vender igual?*
+  - De una semana a otra entran y salen unos 200 productos y cambian de precio entre 150 y 400.
+  - La columna `PEDIDO` viene vacía. *Idea a confirmar: armar la compra al mayorista completando esa columna en su mismo Excel.*
 - Cada importación crea una `ListaProveedor` (proveedor, fecha, estado) con sus ítems.
-- Estados de la lista: `VIGENTE` (es la que se ofrece al cliente) → `CERRADA`. Cuando ya no hace falta, la lista se **retira**: deja de ofrecerse, pero no se borra físicamente porque los pedidos ya tomados la referencian. Una sola lista vigente por proveedor; cargar la nueva retira la anterior.
+- Estados de la lista: `VIGENTE` (es la que se ofrece al cliente) → `RETIRADA`. Cuando ya no hace falta, la lista se **retira**: deja de ofrecerse, pero no se borra físicamente porque los pedidos ya tomados la referencian. Una sola lista vigente por proveedor; cargar la nueva retira la anterior.
 - La primera vez que aparece un producto, se carga con el nombre del Excel.
 - **Revisión de productos nuevos**: al importar, los productos que no estaban en nuestra base quedan marcados como `A_REVISAR` y aparecen en una bandeja para chequearlos (nombre, categoría, unidades por bulto) y marcarlos como revisados.
 - Al importar, cada fila se cruza con el catálogo por **(proveedor, código de barras)**:

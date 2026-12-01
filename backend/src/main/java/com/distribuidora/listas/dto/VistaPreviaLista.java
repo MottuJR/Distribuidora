@@ -7,7 +7,9 @@ import java.util.List;
 public record VistaPreviaLista(
         Long proveedorId,
         String proveedorNombre,
+        List<String> hojasLeidas,
         int totalFilas,
+        int sinStockProveedor,
         List<FilaPrevia> nuevos,
         List<FilaPrevia> cambiosPrecio,
         List<FilaPrevia> cambiosNombre,

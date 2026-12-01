@@ -34,9 +34,10 @@ public class ProductoService {
 
     @Transactional(readOnly = true)
     public List<ProductoResponse> buscar(Long proveedorId, Long categoriaId, boolean sinCategoria,
-                                         EstadoRevision estado, String texto) {
+                                         EstadoRevision estado, String rubro, String texto) {
         String filtro = texto == null ? "" : texto.trim().toLowerCase(Locale.ROOT);
         return productoRepository.buscar(proveedorId, categoriaId, sinCategoria, estado).stream()
+                .filter(p -> rubro == null || rubro.isBlank() || rubro.equalsIgnoreCase(p.getRubro()))
                 .filter(p -> filtro.isEmpty()
                         || p.getNombre().toLowerCase(Locale.ROOT).contains(filtro)
                         || p.getNombreProveedor().toLowerCase(Locale.ROOT).contains(filtro)
@@ -74,13 +75,18 @@ public class ProductoService {
     @Transactional
     public Producto registrarDesdeLista(Proveedor proveedor, FilaLista fila, Producto existente) {
         if (existente == null) {
-            return productoRepository.save(new Producto(proveedor, fila.codigoBarras(), fila.descripcion(),
-                    fila.presentacion(), fila.unidadesPorBulto(), fila.costoUnitario()));
+            Producto nuevo = new Producto(proveedor, fila.codigoBarras(), fila.descripcion(),
+                    fila.presentacion(), fila.unidadesPorBulto(), fila.costoUnitario());
+            nuevo.setRubro(fila.rubro());
+            nuevo.setStockProveedor(fila.stockProveedor());
+            return productoRepository.save(nuevo);
         }
         existente.setNombreProveedor(fila.descripcion());
         existente.setPresentacion(fila.presentacion());
         existente.setUnidadesPorBulto(fila.unidadesPorBulto());
         existente.setCostoUnitario(fila.costoUnitario());
+        existente.setRubro(fila.rubro());
+        existente.setStockProveedor(fila.stockProveedor());
         existente.setActivo(true);
         return existente;
     }

@@ -39,6 +39,39 @@ final class ExcelDePrueba {
         }
     }
 
+    /**
+     * Formato real del mayorista: varias hojas (una por rubro), el código de barras casi al final,
+     * precio con 4 decimales, "Stock CD" Si/No y columnas de pallets y PEDIDO que se ignoran.
+     * Cada fila: código, descripción, presentación, unidades por bulto, precio, stock ("Si"/"No").
+     */
+    static byte[] formatoMayorista(java.util.Map<String, Object[][]> hojas) throws IOException {
+        try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            for (var entrada : hojas.entrySet()) {
+                Sheet hoja = wb.createSheet(entrada.getKey());
+                String[] titulos = {"Descripción                    ", "Presentación", "U. x Bulto", "PRECIO ",
+                        "Bultos x Pallet", "Bultos x Base Pallet", "Stock CD", "Código de Barra", "PEDIDO"};
+                Row encabezado = hoja.createRow(0);
+                for (int c = 0; c < titulos.length; c++) {
+                    encabezado.createCell(c).setCellValue(titulos[c]);
+                }
+                int i = 1;
+                for (Object[] f : entrada.getValue()) {
+                    Row r = hoja.createRow(i++);
+                    poner(r, 0, f[1]);
+                    poner(r, 1, f[2]);
+                    poner(r, 2, f[3]);
+                    poner(r, 3, f[4]);
+                    poner(r, 4, 60);
+                    poner(r, 5, 12);
+                    poner(r, 6, f[5]);
+                    poner(r, 7, f[0]);
+                }
+            }
+            wb.write(out);
+            return out.toByteArray();
+        }
+    }
+
     private static void poner(Row r, int col, Object valor) {
         if (valor == null) {
             return;
