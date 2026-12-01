@@ -1,6 +1,6 @@
 # Sistema Distribuidora — Documento de diseño
 
-Estado: borrador v0.1 (2026-12-01). Basado en el ERP de panadería (`MottuJR/ERP`): mismo stack y arquitectura.
+Estado: v0.2 (2026-12-01). Implementado: 3.1 Proveedores y listas, 3.2 Catálogo (falta precio de venta, ver 3.3). Basado en el ERP de panadería (`MottuJR/ERP`): mismo stack y arquitectura.
 
 ## 1. Flujo semanal del negocio
 
@@ -100,8 +100,8 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 ## 5. Pendientes
 - [ ] Excel original de cada proveedor (el ejemplo recibido, "LISTA ALMACEN", es un PDF de ~1.110 productos).
 - [ ] Ejemplo del PDF de entrega del proveedor, para ver si se puede importar automáticamente.
-- [ ] ¿Las cantidades al cliente son siempre unidades enteras? (supuesto: sí).
-- [ ] Un mismo producto (mismo código de barras) en dos proveedores: ¿se trata como un producto o dos? (supuesto: dos, uno por proveedor).
+- [x] Al cliente se le vende en unidades enteras o en bultos; la unidad no se parte.
+- [x] El mismo código de barras en dos proveedores son dos productos distintos (uno por proveedor). Se agrupan por código para comparar precios.
 
 ## 6. Stack
 Igual que el ERP base: Java 21 + Spring Boot + JPA + PostgreSQL 16 + Flyway + JWT; React + TypeScript + Vite + Ant Design + Recharts. Puertos distintos a la panadería para poder correr los dos a la vez.

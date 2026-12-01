@@ -1,0 +1,92 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Card, Flex, Input, Select, Table, Tag, Tooltip, Typography, message } from 'antd';
+import { SearchOutlined } from '@ant-design/icons';
+import type { ColumnsType } from 'antd/es/table';
+import { AppLayout } from '../layout/AppLayout';
+import { catalogoDeLaSemana } from '../api/listas';
+import { mensajeDeError } from '../api/client';
+import type { ItemLista } from '../types';
+import { formatearPesos, normalizar } from '../utils/formato';
+
+/** Lo que se puede ofrecer esta semana: todas las listas vigentes juntas. */
+export function SemanaPage() {
+  const [items, setItems] = useState<ItemLista[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [busqueda, setBusqueda] = useState('');
+  const [proveedor, setProveedor] = useState<string>();
+  const [categoria, setCategoria] = useState<string>();
+
+  useEffect(() => {
+    catalogoDeLaSemana()
+      .then(setItems)
+      .catch((err) => message.error(mensajeDeError(err, 'No se pudo cargar la lista de la semana')))
+      .finally(() => setCargando(false));
+  }, []);
+
+  const proveedores = useMemo(() => [...new Set(items.map((i) => i.proveedorNombre))].sort(), [items]);
+  const categorias = useMemo(
+    () => [...new Set(items.map((i) => i.categoriaNombre).filter((c): c is string => c != null))].sort(),
+    [items],
+  );
+
+  const filtrados = useMemo(() => {
+    const texto = normalizar(busqueda.trim());
+    return items.filter(
+      (i) =>
+        (!proveedor || i.proveedorNombre === proveedor) &&
+        (!categoria || i.categoriaNombre === categoria) &&
+        (!texto || normalizar(i.nombre).includes(texto) || i.codigoBarras.includes(texto)),
+    );
+  }, [items, busqueda, proveedor, categoria]);
+
+  const columnas: ColumnsType<ItemLista> = [
+    { title: 'Producto', dataIndex: 'nombre' },
+    { title: 'Presentación', dataIndex: 'presentacion', render: (v) => v ?? '—' },
+    { title: 'Proveedor', dataIndex: 'proveedorNombre' },
+    { title: 'Categoría', dataIndex: 'categoriaNombre', render: (v) => v ?? '—' },
+    { title: 'U. x bulto', dataIndex: 'unidadesPorBulto', align: 'right', width: 90 },
+    {
+      title: 'Costo unidad',
+      dataIndex: 'costoUnitario',
+      align: 'right',
+      render: (c: number, i) => (
+        <Flex vertical align="end">
+          {formatearPesos(c)}
+          {i.proveedoresConMismoCodigo > 1 &&
+            (c <= i.mejorCostoUnitario ? (
+              <Tag color="green" style={{ marginInlineEnd: 0 }}>Más barato</Tag>
+            ) : (
+              <Tooltip title={`Otro proveedor lo tiene a ${formatearPesos(i.mejorCostoUnitario)}`}>
+                <Tag color="orange" style={{ marginInlineEnd: 0 }}>Hay más barato</Tag>
+              </Tooltip>
+            ))}
+        </Flex>
+      ),
+    },
+    { title: 'Costo bulto', dataIndex: 'costoBulto', align: 'right', render: formatearPesos },
+  ];
+
+  return (
+    <AppLayout>
+      <Card
+        title="Lista de la semana"
+        extra={<Typography.Text type="secondary">{filtrados.length} productos</Typography.Text>}
+      >
+        <Typography.Paragraph type="secondary">
+          Costos de los proveedores. El precio de venta (costo + margen) se agrega en el próximo paso.
+        </Typography.Paragraph>
+        <Flex gap={12} wrap style={{ marginBottom: 16 }}>
+          <Input allowClear autoFocus prefix={<SearchOutlined />} placeholder="Buscar por nombre o código" style={{ width: 280 }}
+            value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+          <Select allowClear placeholder="Proveedor" style={{ width: 200 }} value={proveedor} onChange={setProveedor}
+            options={proveedores.map((p) => ({ value: p, label: p }))} />
+          <Select allowClear placeholder="Categoría" style={{ width: 200 }} value={categoria} onChange={setCategoria}
+            options={categorias.map((c) => ({ value: c, label: c }))} />
+        </Flex>
+        <Table size="small" columns={columnas} dataSource={filtrados} rowKey="itemId" loading={cargando}
+          pagination={{ pageSize: 50, showSizeChanger: true, pageSizeOptions: [50, 100, 200] }}
+          locale={{ emptyText: 'No hay listas vigentes. Cargá la lista de cada proveedor en "Listas".' }} />
+      </Card>
+    </AppLayout>
+  );
+}

@@ -28,3 +28,115 @@ export interface ApiErrorBody {
   error: string;
   campos?: Record<string, string>;
 }
+
+export interface Proveedor {
+  id: number;
+  nombre: string;
+  contacto: string | null;
+  telefono: string | null;
+  email: string | null;
+  activo: boolean;
+}
+
+export interface Categoria {
+  id: number;
+  nombre: string;
+  margenPorcentaje: number | null;
+  activo: boolean;
+}
+
+export type EstadoRevision = 'A_REVISAR' | 'REVISADO';
+
+export interface Producto {
+  id: number;
+  proveedorId: number;
+  proveedorNombre: string;
+  codigoBarras: string;
+  nombre: string;
+  nombreProveedor: string;
+  presentacion: string | null;
+  unidadesPorBulto: number;
+  costoUnitario: number;
+  categoriaId: number | null;
+  categoriaNombre: string | null;
+  margenPorcentaje: number | null;
+  estadoRevision: EstadoRevision;
+  activo: boolean;
+}
+
+export type EstadoLista = 'VIGENTE' | 'RETIRADA';
+
+export interface ListaProveedor {
+  id: number;
+  proveedorId: number;
+  proveedorNombre: string;
+  nombreArchivo: string | null;
+  estado: EstadoLista;
+  fechaCarga: string;
+  fechaRetiro: string | null;
+  usuarioNombre: string | null;
+  cantidadItems: number;
+}
+
+export interface FilaPrevia {
+  numeroFila: number;
+  productoId: number | null;
+  codigoBarras: string;
+  descripcion: string;
+  nombreActual: string | null;
+  nombreProveedorAnterior: string | null;
+  presentacion: string | null;
+  unidadesPorBulto: number;
+  unidadesPorBultoAnterior: number | null;
+  costoUnitario: number;
+  costoAnterior: number | null;
+}
+
+export interface VistaPreviaLista {
+  proveedorId: number;
+  proveedorNombre: string;
+  totalFilas: number;
+  nuevos: FilaPrevia[];
+  cambiosPrecio: FilaPrevia[];
+  cambiosNombre: FilaPrevia[];
+  cambiosBulto: FilaPrevia[];
+  sinCambios: number;
+  noVienen: { productoId: number; codigoBarras: string; nombre: string }[];
+  errores: { numeroFila: number; mensaje: string }[];
+  reemplazaListaId: number | null;
+}
+
+export interface ResultadoImportacion {
+  lista: ListaProveedor;
+  nuevos: number;
+  actualizados: number;
+  errores: number;
+  listaRetiradaId: number | null;
+}
+
+export interface ItemLista {
+  itemId: number;
+  listaId: number;
+  productoId: number;
+  proveedorId: number;
+  proveedorNombre: string;
+  codigoBarras: string;
+  nombre: string;
+  presentacion: string | null;
+  unidadesPorBulto: number;
+  costoUnitario: number;
+  costoBulto: number;
+  categoriaId: number | null;
+  categoriaNombre: string | null;
+  estadoRevision: EstadoRevision;
+  mejorCostoUnitario: number;
+  proveedoresConMismoCodigo: number;
+}
+
+export interface HistorialCosto {
+  listaId: number;
+  fechaCarga: string;
+  descripcion: string;
+  unidadesPorBulto: number;
+  costoUnitario: number;
+}

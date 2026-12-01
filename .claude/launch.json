@@ -9,7 +9,8 @@
         "-Command",
         "Set-Location backend; ./mvnw.cmd spring-boot:run"
       ],
-      "port": 8081
+      "port": 8081,
+      "autoPort": false
     },
     {
       "name": "frontend",

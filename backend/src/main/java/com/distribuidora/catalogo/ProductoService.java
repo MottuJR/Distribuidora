@@ -1,0 +1,133 @@
+package com.distribuidora.catalogo;
+
+import com.distribuidora.catalogo.dto.ActualizarProductoRequest;
+import com.distribuidora.catalogo.dto.ProductoResponse;
+import com.distribuidora.catalogo.dto.RevisarLoteRequest;
+import com.distribuidora.core.auditoria.AccionAuditoria;
+import com.distribuidora.core.auditoria.AuditoriaService;
+import com.distribuidora.core.exception.RecursoNoEncontradoException;
+import com.distribuidora.proveedores.Proveedor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+@Service
+public class ProductoService {
+
+    private final ProductoRepository productoRepository;
+    private final CategoriaService categoriaService;
+    private final AuditoriaService auditoriaService;
+
+    public ProductoService(ProductoRepository productoRepository, CategoriaService categoriaService,
+                           AuditoriaService auditoriaService) {
+        this.productoRepository = productoRepository;
+        this.categoriaService = categoriaService;
+        this.auditoriaService = auditoriaService;
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProductoResponse> buscar(Long proveedorId, Long categoriaId, boolean sinCategoria,
+                                         EstadoRevision estado, String texto) {
+        String filtro = texto == null ? "" : texto.trim().toLowerCase(Locale.ROOT);
+        return productoRepository.buscar(proveedorId, categoriaId, sinCategoria, estado).stream()
+                .filter(p -> filtro.isEmpty()
+                        || p.getNombre().toLowerCase(Locale.ROOT).contains(filtro)
+                        || p.getNombreProveedor().toLowerCase(Locale.ROOT).contains(filtro)
+                        || p.getCodigoBarras().contains(filtro))
+                .map(ProductoResponse::from)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public long contarARevisar() {
+        return productoRepository.countByEstadoRevision(EstadoRevision.A_REVISAR);
+    }
+
+    @Transactional(readOnly = true)
+    public Producto obtener(Long id) {
+        return productoRepository.findById(id)
+                .orElseThrow(() -> new RecursoNoEncontradoException("Producto no encontrado: " + id));
+    }
+
+    /** Productos ya conocidos de un proveedor, indexados por código de barras. */
+    @Transactional(readOnly = true)
+    public Map<String, Producto> buscarPorCodigos(Long proveedorId, Collection<String> codigos) {
+        if (codigos.isEmpty()) {
+            return Map.of();
+        }
+        return productoRepository.findByProveedorIdAndCodigoBarrasIn(proveedorId, codigos).stream()
+                .collect(Collectors.toMap(Producto::getCodigoBarras, Function.identity()));
+    }
+
+    /**
+     * Alta o actualización desde una lista confirmada. Un producto nuevo entra con el nombre del
+     * proveedor y queda A_REVISAR; uno existente conserva nuestro nombre, categoría y margen, y
+     * solo toma del proveedor costo, presentación, unidades por bulto y el nombre "del proveedor".
+     */
+    @Transactional
+    public Producto registrarDesdeLista(Proveedor proveedor, FilaLista fila, Producto existente) {
+        if (existente == null) {
+            return productoRepository.save(new Producto(proveedor, fila.codigoBarras(), fila.descripcion(),
+                    fila.presentacion(), fila.unidadesPorBulto(), fila.costoUnitario()));
+        }
+        existente.setNombreProveedor(fila.descripcion());
+        existente.setPresentacion(fila.presentacion());
+        existente.setUnidadesPorBulto(fila.unidadesPorBulto());
+        existente.setCostoUnitario(fila.costoUnitario());
+        existente.setActivo(true);
+        return existente;
+    }
+
+    @Transactional
+    public ProductoResponse actualizar(Long id, ActualizarProductoRequest request, String emailUsuario) {
+        Producto producto = obtener(id);
+        StringBuilder detalle = new StringBuilder("Edición de ").append(request.nombre().trim());
+        if (!Objects.equals(producto.getMargenPorcentaje(), request.margenPorcentaje())) {
+            detalle.append(" (margen ").append(producto.getMargenPorcentaje()).append(" → ")
+                    .append(request.margenPorcentaje()).append(")");
+        }
+        producto.setNombre(request.nombre().trim());
+        producto.setPresentacion(request.presentacion() == null || request.presentacion().isBlank()
+                ? null : request.presentacion().trim());
+        producto.setUnidadesPorBulto(request.unidadesPorBulto());
+        producto.setCategoria(request.categoriaId() == null ? null : categoriaService.obtener(request.categoriaId()));
+        producto.setMargenPorcentaje(request.margenPorcentaje());
+        producto.setEstadoRevision(request.revisado() ? EstadoRevision.REVISADO : EstadoRevision.A_REVISAR);
+        auditoriaService.registrar(emailUsuario, "Producto", id, AccionAuditoria.ACTUALIZAR, detalle.toString());
+        return ProductoResponse.from(producto);
+    }
+
+    /** Usa el nombre que mandó el proveedor en la última lista como nuestro nombre. */
+    @Transactional
+    public ProductoResponse aceptarNombreProveedor(Long id, String emailUsuario) {
+        Producto producto = obtener(id);
+        String anterior = producto.getNombre();
+        producto.setNombre(producto.getNombreProveedor());
+        auditoriaService.registrar(emailUsuario, "Producto", id, AccionAuditoria.ACTUALIZAR,
+                "Nombre \"" + anterior + "\" → \"" + producto.getNombre() + "\" (nombre del proveedor)");
+        return ProductoResponse.from(producto);
+    }
+
+    @Transactional
+    public int revisarLote(RevisarLoteRequest request, String emailUsuario) {
+        Categoria categoria = request.categoriaId() == null ? null : categoriaService.obtener(request.categoriaId());
+        List<Producto> productos = productoRepository.findAllById(request.productoIds());
+        for (Producto producto : productos) {
+            producto.setEstadoRevision(EstadoRevision.REVISADO);
+            if (categoria != null) {
+                producto.setCategoria(categoria);
+            }
+        }
+        auditoriaService.registrar(emailUsuario, "Producto", null, AccionAuditoria.ACTUALIZAR,
+                productos.size() + " productos marcados como revisados"
+                        + (categoria != null ? " con categoría " + categoria.getNombre() : ""));
+        return productos.size();
+    }
+}

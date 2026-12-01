@@ -11,6 +11,11 @@ export interface NavItem {
 // directo por URL) — así no hay forma de que queden desincronizados.
 export const NAV_ITEMS: NavItem[] = [
   { key: '/inicio', label: 'Inicio', roles: ['DUENO', 'DEPOSITO', 'VENDEDOR', 'CLIENTE'] },
+  { key: '/semana', label: 'Lista de la semana', roles: ['DUENO', 'DEPOSITO', 'VENDEDOR'] },
+  { key: '/listas', label: 'Listas de proveedores', roles: ['DUENO', 'DEPOSITO'] },
+  { key: '/productos', label: 'Productos', roles: ['DUENO', 'DEPOSITO'] },
+  { key: '/categorias', label: 'Categorías', roles: ['DUENO', 'DEPOSITO'] },
+  { key: '/proveedores', label: 'Proveedores', roles: ['DUENO', 'DEPOSITO'] },
   { key: '/auditoria', label: 'Auditoría', roles: ['DUENO'] },
   { key: '/usuarios', label: 'Usuarios', roles: ['DUENO'] },
 ];

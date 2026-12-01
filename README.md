@@ -26,8 +26,15 @@ Distintos a los del ERP de panadería para poder correr los dos a la vez:
 
 Usuario inicial (solo desarrollo): `admin@distribuidora.local` / `changeme123`.
 
+## Módulos implementados
+- **Proveedores** y **categorías** (cada categoría puede tener su margen).
+- **Listas de proveedores**: se sube el Excel de cada proveedor por separado y se ve una vista previa antes de importar: productos nuevos, cambios de precio, de nombre y de unidades por bulto, los que dejan de venir y las filas con error. Al confirmar queda **vigente** y la anterior de ese proveedor queda **retirada**. También se puede retirar a mano. Las listas no se borran: quedan en el historial.
+- **Lector de Excel** (.xlsx/.xls): busca la fila de encabezados (`Código`, `Descripción`, `Presentación`, `U. x Bulto`) en las primeras 30 filas. Si el precio no tiene título, toma la última columna numérica. Acepta números con formato argentino (`3.725,58`).
+- **Productos** (catálogo histórico): uno por proveedor y código de barras. Los productos nuevos entran con el nombre del Excel y quedan "a revisar". Se pueden revisar de a varios y asignarles una categoría. Si el proveedor les cambia el nombre, se conserva el nuestro y se muestra el del proveedor, con un botón para usarlo. Cada producto tiene su historial de costos.
+- **Lista de la semana**: todas las listas vigentes juntas. Si dos proveedores traen el mismo código de barras, se indica cuál es más barato.
+
 ## Roles
 `DUENO`, `DEPOSITO`, `VENDEDOR`, `CLIENTE`. Los permisos del frontend salen de `frontend/src/layout/navItems.ts`.
 
 ## Tests
-`cd backend && ./mvnw.cmd test` (unitarios + contexto completo con Testcontainers). Los de integración HTTP (`*IT`) se corren con `./mvnw.cmd test -Dtest='*IT'`. Requieren Docker.
+`cd backend && ./mvnw.cmd test` corre todo: unitarios, contexto completo y los de integración HTTP (`*IT`) contra un Postgres real con Testcontainers. Requiere Docker.

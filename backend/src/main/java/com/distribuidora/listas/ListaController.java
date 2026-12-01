@@ -1,0 +1,81 @@
+package com.distribuidora.listas;
+
+import com.distribuidora.core.exception.ValidacionNegocioException;
+import com.distribuidora.listas.dto.HistorialCostoResponse;
+import com.distribuidora.listas.dto.ItemListaResponse;
+import com.distribuidora.listas.dto.ListaResponse;
+import com.distribuidora.listas.dto.ResultadoImportacion;
+import com.distribuidora.listas.dto.VistaPreviaLista;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.security.Principal;
+import java.util.List;
+
+@RestController
+@RequestMapping("/api")
+@PreAuthorize("hasAnyRole('DUENO', 'DEPOSITO')")
+public class ListaController {
+
+    private final ListaService listaService;
+
+    public ListaController(ListaService listaService) {
+        this.listaService = listaService;
+    }
+
+    @PostMapping("/listas/previsualizar")
+    public VistaPreviaLista previsualizar(@RequestParam Long proveedorId, @RequestParam MultipartFile archivo) {
+        return listaService.previsualizar(proveedorId, abrir(archivo));
+    }
+
+    @PostMapping("/listas")
+    public ResultadoImportacion confirmar(@RequestParam Long proveedorId, @RequestParam MultipartFile archivo,
+                                          Principal principal) {
+        return listaService.confirmar(proveedorId, abrir(archivo), archivo.getOriginalFilename(), principal.getName());
+    }
+
+    @GetMapping("/listas")
+    public List<ListaResponse> listar() {
+        return listaService.listar();
+    }
+
+    @GetMapping("/listas/{id}/items")
+    public List<ItemListaResponse> items(@PathVariable Long id) {
+        return listaService.items(id);
+    }
+
+    @PostMapping("/listas/{id}/retirar")
+    public ListaResponse retirar(@PathVariable Long id, Principal principal) {
+        return listaService.retirar(id, principal.getName());
+    }
+
+    @GetMapping("/semana")
+    @PreAuthorize("hasAnyRole('DUENO', 'DEPOSITO', 'VENDEDOR')")
+    public List<ItemListaResponse> catalogoDeLaSemana() {
+        return listaService.catalogoDeLaSemana();
+    }
+
+    @GetMapping("/productos/{id}/historial-costos")
+    public List<HistorialCostoResponse> historialCostos(@PathVariable Long id) {
+        return listaService.historialDeProducto(id);
+    }
+
+    private static InputStream abrir(MultipartFile archivo) {
+        if (archivo.isEmpty()) {
+            throw new ValidacionNegocioException("El archivo está vacío");
+        }
+        try {
+            return archivo.getInputStream();
+        } catch (IOException e) {
+            throw new ValidacionNegocioException("No se pudo leer el archivo");
+        }
+    }
+}
