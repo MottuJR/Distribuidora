@@ -103,7 +103,7 @@ public class CompraService {
                         c.getLista().getId(), c.getEstado(), c.getFecha(),
                         c.getUsuario() != null ? c.getUsuario().getNombre() : null, c.getFechaConfirmada(), false,
                         c.getItems().stream().mapToLong(ItemCompra::getBultos).sum(), null, 0, 0, List.of(), c.getFechaRecibida(),
-                        c.getRemitoNumero(), c.getRemitoTotal(), false, false, null, 0, List.of(), List.of()))
+                        c.getRemitoNumero(), c.getRemitoTotal(), false, false, null, 0, List.of(), List.of(), c.getProveedor().isVendeSuelto()))
                 .toList();
     }
 
@@ -123,7 +123,7 @@ public class CompraService {
         for (ItemLista item : listaService.itemsDe(listaId)) {
             BultoConsolidado b = pedidos.get(item.getId());
             if (b != null && b.unidadesPedidas() > 0) {
-                compra.getItems().add(new ItemCompra(compra, item, (int) sugeridos(b.unidadesPedidas(), item.getUnidadesPorBulto())));
+                compra.getItems().add(sugerido(compra, item, b.unidadesPedidas()));
             }
         }
         compra = compraRepository.save(compra);
@@ -147,8 +147,14 @@ public class CompraService {
         Map<Long, ItemLista> deLaLista = null;
         for (BultosRequest.Item r : request.items()) {
             ItemCompra item = existentes.get(r.itemListaId());
+            int sueltas = r.unidades() != null ? r.unidades() : 0;
+            if (sueltas > 0 && !compra.getProveedor().isVendeSuelto()) {
+                throw new ValidacionNegocioException(compra.getProveedor().getNombre()
+                        + " vende por bulto cerrado: no se pueden comprar unidades sueltas");
+            }
             if (item != null) {
                 item.setBultos(r.bultos());
+                item.setUnidadesSueltas(sueltas);
                 continue;
             }
             if (deLaLista == null) {
@@ -159,7 +165,9 @@ public class CompraService {
             if (itemLista == null) {
                 throw new ValidacionNegocioException("El producto " + r.itemListaId() + " no es de la lista de esta compra");
             }
-            compra.getItems().add(new ItemCompra(compra, itemLista, r.bultos()));
+            ItemCompra nuevo = new ItemCompra(compra, itemLista, r.bultos());
+            nuevo.setUnidadesSueltas(sueltas);
+            compra.getItems().add(nuevo);
         }
         auditoriaService.registrar(emailUsuario, "Compra", compraId, AccionAuditoria.ACTUALIZAR,
                 request.items().size() + " productos ajustados");
@@ -194,6 +202,15 @@ public class CompraService {
     @Transactional(readOnly = true)
     public ArchivoCompra excel(Long compraId) {
         Compra compra = obtener(compraId);
+        String fecha = LocalDate.now(ZoneId.systemDefault()).toString();
+        if (listaService.archivo(compra.getLista().getId()).isEmpty() || compra.getProveedor().isVendeSuelto()) {
+            // Sin Excel original (lista en PDF, como Baggio) o se compran unidades sueltas: planilla con bultos y unidades.
+            if (compra.getItems().stream().noneMatch(i -> i.unidadesCompradas() > 0)) {
+                throw new ValidacionNegocioException("La compra no tiene nada para pedir");
+            }
+            return new ArchivoCompra("Pedido " + compra.getProveedor().getNombre() + " " + fecha + ".xlsx",
+                    excelCompra.planilla(compra.getProveedor().getNombre(), compra.getItems()));
+        }
         Map<String, Integer> bultosPorCodigo = new HashMap<>();
         for (ItemCompra i : compra.getItems()) {
             if (i.getBultos() > 0) {
@@ -205,11 +222,11 @@ public class CompraService {
         }
         ExcelCompra.Resultado r = excelCompra.generar(listaService.archivo(compra.getLista().getId()), bultosPorCodigo,
                 listaService.itemsDe(compra.getLista().getId()));
-        String fecha = LocalDate.now(ZoneId.systemDefault()).toString();
         return new ArchivoCompra("Pedido " + compra.getProveedor().getNombre() + " " + fecha + ".xlsx", r.contenido());
     }
 
     private CompraResponse detalle(Compra compra) {
+        boolean vendeSuelto = compra.getProveedor().isVendeSuelto();
         Map<Long, List<LineaDeItem>> lineas = lineas(compra);
 
         List<ItemCompraResponse> items = new ArrayList<>();
@@ -220,7 +237,7 @@ public class CompraService {
             ItemLista item = ic.getItemLista();
             int porBulto = item.getUnidadesPorBulto();
             long pedidas = pedidas(lineas, item.getId());
-            long compradas = (long) ic.getBultos() * porBulto;
+            long compradas = ic.unidadesCompradas();
             long diferencia = compradas - pedidas;
             BigDecimal costo = item.getCostoUnitario().multiply(BigDecimal.valueOf(compradas)).setScale(2, RoundingMode.HALF_UP);
             totalBultos += ic.getBultos();
@@ -234,9 +251,11 @@ public class CompraService {
                 totalRecibido = totalRecibido.add(ic.costoReal().multiply(BigDecimal.valueOf(r.pagadas())));
             }
             items.add(new ItemCompraResponse(item.getId(), item.getProducto().getCodigoBarras(), item.getProducto().getNombre(),
-                    item.getPresentacion(), item.getRubro(), porBulto, pedidas, sugeridos(pedidas, porBulto), ic.getBultos(),
+                    item.getPresentacion(), item.getRubro(), porBulto, pedidas,
+                    vendeSuelto ? pedidas / porBulto : sugeridos(pedidas, porBulto), ic.getBultos(),
                     compradas, diferencia, item.getCostoUnitario(), costo, lineas.getOrDefault(item.getId(), List.of()),
-                    ic.getUnidadesRecibidas(), ic.getCostoRemito(), ic.getDestinoExtra(), r.falta(), r.extra(), r.aStock()));
+                    ic.getUnidadesRecibidas(), ic.getCostoRemito(), ic.getDestinoExtra(), r.falta(), r.extra(), r.aStock(),
+                    ic.getUnidadesSueltas(), vendeSuelto ? pedidas % porBulto : 0));
         }
         items.sort(Comparator.comparing(ItemCompraResponse::nombre));
         List<CompraResponse.SinProducto> sinProducto = sinProductoRepository.findByCompraIdOrderById(compra.getId()).stream()
@@ -249,7 +268,7 @@ public class CompraService {
                 listaService.archivo(compra.getLista().getId()).isPresent(), totalBultos, totalCosto, sobrante, faltante, items,
                 compra.getFechaRecibida(), compra.getRemitoNumero(), compra.getRemitoTotal(),
                 remitoRepository.existsById(compra.getId()), recepcion, totalRecibido.setScale(2, RoundingMode.HALF_UP),
-                pendientes, sinProducto, pedidoService.faltantesDeCompra(compra.getId()));
+                pendientes, sinProducto, pedidoService.faltantesDeCompra(compra.getId()), vendeSuelto);
     }
 
     /** Lo pedido por los clientes (sin cancelados), aunque la lista ya no sea la vigente. */
@@ -273,7 +292,7 @@ public class CompraService {
     private static Recepcion recepcion(ItemCompra ic, long pedidas) {
         if (ic.getUnidadesRecibidas() == null) return new Recepcion(0, 0, 0, 0, 0);
         long recibidas = ic.getUnidadesRecibidas();
-        long compradas = (long) ic.getBultos() * ic.getItemLista().getUnidadesPorBulto();
+        long compradas = ic.unidadesCompradas();
         long falta = Math.max(0, pedidas - recibidas);
         long sobrante = Math.max(0, recibidas - pedidas);
         long extra = Math.max(0, recibidas - compradas);
@@ -301,8 +320,8 @@ public class CompraService {
         Map<Long, ItemCompra> enCompra = compra.getItems().stream()
                 .collect(Collectors.toMap(i -> i.getItemLista().getId(), Function.identity()));
         // Empieza de cero: lo agregado por un remito anterior y no comprado se quita.
-        compra.getItems().removeIf(i -> i.getBultos() == 0);
-        enCompra.values().removeIf(i -> i.getBultos() == 0);
+        compra.getItems().removeIf(i -> i.unidadesCompradas() == 0);
+        enCompra.values().removeIf(i -> i.unidadesCompradas() == 0);
         compra.getItems().forEach(i -> { i.setUnidadesRecibidas(0); i.setCostoRemito(null); i.setDestinoExtra(null); });
         sinProductoRepository.borrarDeCompra(compraId);
 
@@ -345,7 +364,7 @@ public class CompraService {
         exigirConfirmada(compra);
         for (ItemCompra ic : compra.getItems()) {
             if (ic.getUnidadesRecibidas() == null) {
-                ic.setUnidadesRecibidas(ic.getBultos() * ic.getItemLista().getUnidadesPorBulto());
+                ic.setUnidadesRecibidas((int) ic.unidadesCompradas());
             }
         }
         auditoriaService.registrar(emailUsuario, "Compra", compraId, AccionAuditoria.ACTUALIZAR, "Recepción empezada a mano");
@@ -470,6 +489,17 @@ public class CompraService {
     private Map<Long, BultoConsolidado> consolidado() {
         return pedidoService.bultosDeLaSemana().stream()
                 .collect(Collectors.toMap(BultoConsolidado::itemListaId, Function.identity()));
+    }
+
+    /** Lo sugerido: al bulto entero hacia arriba o, si el proveedor vende por unidad, exactamente lo pedido. */
+    private static ItemCompra sugerido(Compra compra, ItemLista item, long pedidas) {
+        int porBulto = item.getUnidadesPorBulto();
+        if (!compra.getProveedor().isVendeSuelto()) {
+            return new ItemCompra(compra, item, (int) sugeridos(pedidas, porBulto));
+        }
+        ItemCompra ic = new ItemCompra(compra, item, (int) (pedidas / porBulto));
+        ic.setUnidadesSueltas((int) (pedidas % porBulto));
+        return ic;
     }
 
     private static long sugeridos(long unidades, int porBulto) {

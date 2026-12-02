@@ -36,6 +36,8 @@ export interface Proveedor {
   telefono: string | null;
   email: string | null;
   activo: boolean;
+  /** Vende por unidad, no solo bulto cerrado (Baggio). */
+  vendeSuelto: boolean;
 }
 
 export interface Categoria {
@@ -355,6 +357,9 @@ export interface ItemCompra {
   /** Lo que llegó por encima de lo comprado. */
   extra: number;
   aStock: number;
+  /** Proveedores que venden por unidad: unidades sueltas además de los bultos. */
+  unidadesSueltas: number;
+  sueltasSugeridas: number;
 }
 
 export interface Compra {
@@ -382,6 +387,8 @@ export interface Compra {
   pendientes: number;
   sinProducto: RemitoSinProducto[];
   faltantes: Faltante[];
+  /** El proveedor vende por unidad: se compran unidades sueltas. */
+  vendeSuelto: boolean;
 }
 
 /** Renglón del remito que no está en la lista del proveedor. */

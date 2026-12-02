@@ -43,6 +43,7 @@ class CompraIT extends AbstractIntegrationTest {
 
     private String admin;
     private long listaId;
+    private long proveedorId;
     private long itemA;      // bulto de 12
     private long itemB;      // bulto de 10
     private long clienteId;
@@ -52,7 +53,7 @@ class CompraIT extends AbstractIntegrationTest {
     @BeforeEach
     void preparar() throws Exception {
         admin = login("admin@distribuidora.local", "changeme123");
-        long proveedorId = json(mockMvc.perform(post("/api/proveedores").header("Authorization", admin)
+        proveedorId = json(mockMvc.perform(post("/api/proveedores").header("Authorization", admin)
                 .contentType("application/json").content("{\"nombre\":\"Mayorista " + sufijo + "\"}"))).get("id").asLong();
         Map<String, Object[][]> hojas = new LinkedHashMap<>();
         hojas.put("ALMACEN", new Object[][]{{codigoA, "ACEITE " + sufijo, "1,5 L", 12, 100.0, "Si"}});
@@ -258,6 +259,39 @@ class CompraIT extends AbstractIntegrationTest {
         mockMvc.perform(get("/api/compras/" + compraId + "/remito").header("Authorization", admin)).andExpect(status().isOk());
         mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/a-mano").header("Authorization", admin))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void aUnProveedorQueVendePorUnidadSeLeCompraLoJustoYLaPlanillaLlevaBultosYUnidades() throws Exception {
+        mockMvc.perform(put("/api/proveedores/" + proveedorId).header("Authorization", admin).contentType("application/json")
+                .content("{\"nombre\":\"Mayorista %s\",\"vendeSuelto\":true}".formatted(sufijo))).andExpect(status().isOk());
+        JsonNode compra = cerrar(); // A: 13 pedidas (bulto de 12) → 1 b. + 1 u.; B: 3 (bulto de 10) → 3 u.
+        assertThat(compra.get("vendeSuelto").asBoolean()).isTrue();
+        JsonNode a = item(compra, itemA);
+        assertThat(a.get("bultos").asInt()).isEqualTo(1);
+        assertThat(a.get("unidadesSueltas").asInt()).isEqualTo(1);
+        assertThat(a.get("diferencia").asLong()).isZero();
+        assertThat(item(compra, itemB).get("unidadesCompradas").asLong()).isEqualTo(3);
+
+        // B: medio bulto.
+        compra = json(mockMvc.perform(put("/api/compras/" + compra.get("id").asLong() + "/bultos").header("Authorization", admin)
+                .contentType("application/json")
+                .content("{\"items\":[{\"itemListaId\":%d,\"bultos\":0,\"unidades\":5}]}".formatted(itemB))).andExpect(status().isOk()));
+        assertThat(item(compra, itemB).get("diferencia").asLong()).isEqualTo(2);
+
+        byte[] excel = mockMvc.perform(get("/api/compras/" + compra.get("id").asLong() + "/excel").header("Authorization", admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        Map<String, String> unidadesPorCodigo = new HashMap<>();
+        try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(excel))) {
+            DataFormatter f = new DataFormatter();
+            for (Row r : wb.getSheetAt(0)) {
+                if (r.getRowNum() > 2 && r.getCell(0) != null) {
+                    unidadesPorCodigo.put(f.formatCellValue(r.getCell(0)), f.formatCellValue(r.getCell(4)) + "+" + f.formatCellValue(r.getCell(5)));
+                }
+            }
+        }
+        assertThat(unidadesPorCodigo.get(codigoA)).isEqualTo("1+1");
+        assertThat(unidadesPorCodigo.get(codigoB)).isEqualTo("0+5");
     }
 
     @Test

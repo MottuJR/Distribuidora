@@ -17,7 +17,7 @@ export async function obtenerCompra(id: number): Promise<Compra> {
   return (await apiClient.get<Compra>(`/api/compras/${id}`)).data;
 }
 
-export async function actualizarBultos(id: number, items: { itemListaId: number; bultos: number }[]): Promise<Compra> {
+export async function actualizarBultos(id: number, items: { itemListaId: number; bultos: number; unidades?: number }[]): Promise<Compra> {
   return (await apiClient.put<Compra>(`/api/compras/${id}/bultos`, { items })).data;
 }
 

@@ -9,6 +9,7 @@ import java.util.List;
 
 public record BultosRequest(@NotEmpty List<@Valid Item> items) {
 
-    public record Item(@NotNull Long itemListaId, @Min(0) int bultos) {
+    /** unidades: sueltas, además de los bultos (solo proveedores que venden por unidad; null = 0). */
+    public record Item(@NotNull Long itemListaId, @Min(0) int bultos, @Min(0) Integer unidades) {
     }
 }

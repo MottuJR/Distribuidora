@@ -31,6 +31,10 @@ public class Proveedor extends Auditable {
     @Column(nullable = false)
     private boolean activo = true;
 
+    /** Vende por unidad, no solo bulto cerrado: la compra se arma con unidades sueltas. */
+    @Column(name = "vende_suelto", nullable = false)
+    private boolean vendeSuelto;
+
     protected Proveedor() {
     }
 
@@ -49,4 +53,6 @@ public class Proveedor extends Auditable {
     public void setEmail(String email) { this.email = email; }
     public boolean isActivo() { return activo; }
     public void setActivo(boolean activo) { this.activo = activo; }
+    public boolean isVendeSuelto() { return vendeSuelto; }
+    public void setVendeSuelto(boolean vendeSuelto) { this.vendeSuelto = vendeSuelto; }
 }

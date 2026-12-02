@@ -35,8 +35,11 @@ public record CompraResponse(
         BigDecimal totalRecibido,
         long pendientes,
         List<SinProducto> sinProducto,
-        List<FaltanteResponse> faltantes
+        List<FaltanteResponse> faltantes,
+        /** El proveedor vende por unidad: se pueden comprar unidades sueltas. */
+        boolean vendeSuelto
 ) {
+
 
     /** Renglón del remito que no está en la lista del proveedor. */
     public record SinProducto(String codigos, String descripcion, int unidadesPorBulto, int bultos, BigDecimal precioUnitario) {

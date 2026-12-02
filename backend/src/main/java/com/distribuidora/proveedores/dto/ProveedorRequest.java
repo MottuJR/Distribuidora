@@ -9,6 +9,8 @@ public record ProveedorRequest(
         @Size(max = 150) String contacto,
         @Size(max = 30) String telefono,
         @Email @Size(max = 160) String email,
-        Boolean activo
+        Boolean activo,
+        /** Vende por unidad, no solo bulto cerrado (null = no cambia). */
+        Boolean vendeSuelto
 ) {
 }

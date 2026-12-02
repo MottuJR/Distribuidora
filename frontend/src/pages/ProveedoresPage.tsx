@@ -27,7 +27,7 @@ export function ProveedoresPage() {
   function abrir(proveedor: Proveedor | null) {
     setEditando(proveedor);
     form.resetFields();
-    form.setFieldsValue(proveedor ?? { activo: true });
+    form.setFieldsValue(proveedor ?? { activo: true, vendeSuelto: false });
     setModalAbierto(true);
   }
 
@@ -58,7 +58,12 @@ export function ProveedoresPage() {
     {
       title: 'Estado',
       dataIndex: 'activo',
-      render: (activo: boolean) => <Tag color={activo ? 'green' : 'default'}>{activo ? 'Activo' : 'Inactivo'}</Tag>,
+      render: (activo: boolean, p) => (
+        <>
+          <Tag color={activo ? 'green' : 'default'}>{activo ? 'Activo' : 'Inactivo'}</Tag>
+          {p.vendeSuelto && <Tag color="blue">Vende por unidad</Tag>}
+        </>
+      ),
     },
     { width: 60, render: (_, p) => <Button type="text" icon={<EditOutlined />} onClick={() => abrir(p)} /> },
   ];
@@ -95,6 +100,10 @@ export function ProveedoresPage() {
           </Form.Item>
           <Form.Item name="email" label="Email" rules={[{ type: 'email', message: 'Email inválido' }]}>
             <Input />
+          </Form.Item>
+          <Form.Item name="vendeSuelto" label="Vende por unidad" valuePropName="checked"
+            extra="Se le puede comprar por unidad, no solo bulto cerrado (ej.: Baggio). La compra sugiere exactamente lo que pidieron los clientes.">
+            <Switch />
           </Form.Item>
           {editando && (
             <Form.Item name="activo" label="Activo" valuePropName="checked">

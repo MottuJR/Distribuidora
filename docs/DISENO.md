@@ -36,7 +36,10 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
   - `Stock CD`: **se ignora** (decisión del dueño, 2026-12-02): a veces marca "No" productos que sí tienen. Se ofrece toda la lista de la semana.
   - De una semana a otra entran y salen unos 200 productos y cambian de precio entre 150 y 400.
   - La columna `PEDIDO` viene vacía. La distribuidora la completa y le devuelve el Excel al mayorista: es el pedido de compra. El sistema va a generar ese archivo al cerrar la toma de pedidos (ver 3.5).
-- **Baggio** manda otro formato. *Falta un ejemplo.* El lector busca las columnas por título, así que puede funcionar sin cambios.
+- **Baggio** manda la lista en **PDF** (unos 350 productos): renglones `código(5 dígitos) descripción precio`, agrupados en familias de 3, 6 y 9 dígitos (la de 6 es el rubro). Las filas repetidas al cambiar de página se saltean. Se lee con PDFBox (texto ordenado por posición).
+  - El PDF no trae unidades por caja y el precio a veces es por unidad y a veces por caja. **Decisión del dueño (2026-12-02)**: se revisa **una vez** por producto. El sistema adivina desde la descripción (`N X medida`, `X N UN`, ...; precio por caja si es ≥ 2.200 y da ≥ 150 por unidad) y el dueño confirma o corrige. Queda en el producto (`precio_por_bulto`); Baggio no cambia si un producto es por caja o por unidad, así que las semanas siguientes se usa lo guardado con el precio nuevo y solo se revisan los nuevos.
+  - Mientras un producto está **a confirmar** no se ofrece. No se puede cambiar el formato si ya hay pedidos con ese producto de esa lista.
+  - Se identifica por el **código interno** de Baggio. A futuro se le pidió agregar el código de barras, para comparar con Mariano Max.
 - Cada importación crea una `ListaProveedor` (proveedor, fecha, estado) con sus ítems.
 - Estados de la lista: `VIGENTE` (es la que se ofrece al cliente) → `RETIRADA`. Cuando ya no hace falta, la lista se **retira**: deja de ofrecerse, pero no se borra físicamente porque los pedidos ya tomados la referencian. Una sola lista vigente por proveedor; cargar la nueva retira la anterior.
 - La primera vez que aparece un producto, se carga con el nombre del Excel.
@@ -73,6 +76,7 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
   - **Implementado (bultos abiertos)**: durante la semana, debajo de Pedidos y al tomar un pedido, se ven los productos con bulto incompleto y cuánto falta para cerrarlo; al tomar un pedido, "Completar" suma lo que falta.
   - La columna `PEDIDO` del Excel de Mariano Max va **en bultos**.
   - **Implementado (compra)**: cerrar pedidos por lista → compra BORRADOR con bultos sugeridos (hacia arriba) → ajuste manual por producto (sobrante/faltante y pedidos afectados) → Excel original con PEDIDO completo → CONFIRMADA. Reabrir descarta el borrador. *Pendiente del dueño*: si por defecto conviene comprar de más o recortar.
+  - **Proveedores que venden por unidad** (`vende_suelto`, ej. Baggio): la compra sugiere exactamente lo pedido (bultos + unidades sueltas, `items_compra.unidades_sueltas`) y el dueño puede subir a medio bulto o bulto. El pedido se manda en una **planilla** (código, descripción, precio x unidad, U. x bulto, bultos, unidades sueltas, total unidades, total), la misma que se usa cuando el proveedor no tiene Excel original.
   - El dueño puede ajustar los bultos antes de generar el pedido al mayorista (por ejemplo, comprar 1 bulto en vez de 2 si sobran 11 u.); si compra menos de lo pedido, el sistema avisa qué pedidos quedan cortos.
 - **Implementado (recepción, 2026-12-02).** Con la compra CONFIRMADA, cuando llega el pedido:
   - Se carga el **remito en PDF** del mayorista (formato Mariano Max: "Presupuesto Nº", renglones `código - descripción  u.x bulto  bultos  precio x unidad  monto`, más códigos debajo del mismo producto e "Importe total"). Cada renglón se busca por código de barras (sin ceros adelante) en la lista de la compra; si no se compró pero está en la lista, se agrega con 0 bultos (vino de más); si no está en la lista, se avisa ("sin producto": no se puede vender ni guardar). Lo comprado que no figura en el remito queda en 0 (no llegó). Se puede volver a cargar. Sin PDF, **a mano**: se da por hecho que llegó todo lo comprado y se corrige.
@@ -120,6 +124,7 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 ## 5. Pendientes
 - [ ] Excel original de cada proveedor (el ejemplo recibido, "LISTA ALMACEN", es un PDF de ~1.110 productos).
 - [x] Ejemplo del PDF de entrega del proveedor: se importa automáticamente (recepción, 3.5).
+- [ ] Remito en PDF de Baggio (el dueño va a preguntar si lo pueden mandar). Hoy la recepción de Baggio es a mano.
 - [x] Al cliente se le vende en unidades enteras o en bultos; la unidad no se parte.
 - [x] El mismo código de barras en dos proveedores son dos productos distintos (uno por proveedor). Se agrupan por código para comparar precios.
 

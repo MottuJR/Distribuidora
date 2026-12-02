@@ -113,4 +113,67 @@ public class ExcelCompra {
             throw new UncheckedIOException(e);
         }
     }
+
+    /**
+     * Planilla de pedido para proveedores sin Excel original (Baggio): por producto, precio por
+     * unidad, bultos y unidades sueltas en columnas separadas, total en unidades y en pesos.
+     */
+    public byte[] planilla(String proveedor, List<ItemCompra> items) {
+        try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet hoja = wb.createSheet("Pedido");
+            org.apache.poi.ss.usermodel.CellStyle pesos = wb.createCellStyle();
+            pesos.setDataFormat(wb.createDataFormat().getFormat("\"$\" #,##0.00"));
+            org.apache.poi.ss.usermodel.Font negrita = wb.createFont();
+            negrita.setBold(true);
+            org.apache.poi.ss.usermodel.CellStyle titulo = wb.createCellStyle();
+            titulo.setFont(negrita);
+
+            Row cabecera = hoja.createRow(0);
+            cabecera.createCell(0).setCellValue("Pedido a " + proveedor);
+            cabecera.getCell(0).setCellStyle(titulo);
+            String[] titulos = {"Código", "Descripción", "Precio x unidad", "U. x bulto", "Bultos", "Unidades sueltas",
+                    "Total unidades", "Total"};
+            Row encabezado = hoja.createRow(2);
+            for (int c = 0; c < titulos.length; c++) {
+                encabezado.createCell(c).setCellValue(titulos[c]);
+                encabezado.getCell(c).setCellStyle(titulo);
+            }
+            int n = 3;
+            long unidades = 0;
+            double total = 0;
+            List<ItemCompra> ordenados = items.stream().filter(i -> i.unidadesCompradas() > 0)
+                    .sorted(java.util.Comparator.comparing(i -> i.getItemLista().getDescripcion())).toList();
+            for (ItemCompra i : ordenados) {
+                ItemLista item = i.getItemLista();
+                double precio = item.getCostoUnitario().doubleValue();
+                long cantidad = i.unidadesCompradas();
+                Row r = hoja.createRow(n++);
+                r.createCell(0).setCellValue(item.getProducto().getCodigoBarras());
+                r.createCell(1).setCellValue(item.getDescripcion());
+                r.createCell(2).setCellValue(precio);
+                r.getCell(2).setCellStyle(pesos);
+                r.createCell(3).setCellValue(item.getUnidadesPorBulto());
+                r.createCell(4).setCellValue(i.getBultos());
+                r.createCell(5).setCellValue(i.getUnidadesSueltas());
+                r.createCell(6).setCellValue(cantidad);
+                r.createCell(7).setCellValue(Math.round(precio * cantidad * 100) / 100.0);
+                r.getCell(7).setCellStyle(pesos);
+                unidades += cantidad;
+                total += precio * cantidad;
+            }
+            Row pie = hoja.createRow(n + 1);
+            pie.createCell(1).setCellValue("TOTAL");
+            pie.getCell(1).setCellStyle(titulo);
+            pie.createCell(6).setCellValue(unidades);
+            pie.createCell(7).setCellValue(Math.round(total * 100) / 100.0);
+            pie.getCell(7).setCellStyle(pesos);
+            for (int c = 0; c < titulos.length; c++) {
+                hoja.autoSizeColumn(c);
+            }
+            wb.write(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
 }

@@ -31,6 +31,10 @@ public class ItemCompra {
     @Column(nullable = false)
     private int bultos;
 
+    /** Además de los bultos, unidades sueltas (proveedores que venden por unidad). */
+    @Column(name = "unidades_sueltas", nullable = false)
+    private int unidadesSueltas;
+
     /** Lo que llegó (null = todavía no se recibió). */
     @Column(name = "unidades_recibidas")
     private Integer unidadesRecibidas;
@@ -57,6 +61,13 @@ public class ItemCompra {
     public ItemLista getItemLista() { return itemLista; }
     public int getBultos() { return bultos; }
     public void setBultos(int bultos) { this.bultos = bultos; }
+    public int getUnidadesSueltas() { return unidadesSueltas; }
+    public void setUnidadesSueltas(int unidadesSueltas) { this.unidadesSueltas = unidadesSueltas; }
+
+    /** Lo que se le compra al proveedor, en unidades. */
+    public long unidadesCompradas() {
+        return (long) bultos * itemLista.getUnidadesPorBulto() + unidadesSueltas;
+    }
     public Integer getUnidadesRecibidas() { return unidadesRecibidas; }
     public void setUnidadesRecibidas(Integer unidadesRecibidas) { this.unidadesRecibidas = unidadesRecibidas; }
     public java.math.BigDecimal getCostoRemito() { return costoRemito; }

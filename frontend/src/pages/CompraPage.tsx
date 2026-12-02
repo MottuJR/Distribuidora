@@ -23,12 +23,14 @@ export function CompraPage() {
   const navigate = useNavigate();
   const [compra, setCompra] = useState<Compra | null>(null);
   const [bultos, setBultos] = useState<Map<number, number>>(new Map());
+  const [sueltas, setSueltas] = useState<Map<number, number>>(new Map());
   const [soloDiferencias, setSoloDiferencias] = useState(false);
   const [guardando, setGuardando] = useState(false);
 
   const aplicar = useCallback((c: Compra) => {
     setCompra(c);
     setBultos(new Map(c.items.map((i) => [i.itemListaId, i.bultos])));
+    setSueltas(new Map(c.items.map((i) => [i.itemListaId, i.unidadesSueltas])));
   }, []);
 
   useEffect(() => {
@@ -37,27 +39,30 @@ export function CompraPage() {
 
   const editable = compra?.estado === 'BORRADOR';
   const bultosDe = (i: ItemCompra) => bultos.get(i.itemListaId) ?? i.bultos;
-  const diferencia = (i: ItemCompra) => bultosDe(i) * i.unidadesPorBulto - i.unidadesPedidas;
-  const cambios = compra ? compra.items.filter((i) => bultosDe(i) !== i.bultos) : [];
+  const sueltasDe = (i: ItemCompra) => sueltas.get(i.itemListaId) ?? i.unidadesSueltas;
+  const compradas = (i: ItemCompra) => bultosDe(i) * i.unidadesPorBulto + sueltasDe(i);
+  const diferencia = (i: ItemCompra) => compradas(i) - i.unidadesPedidas;
+  const cambios = compra ? compra.items.filter((i) => bultosDe(i) !== i.bultos || sueltasDe(i) !== i.unidadesSueltas) : [];
 
   const totales = useMemo(() => {
     let b = 0, costo = 0, sobran = 0, faltan = 0;
     for (const i of compra?.items ?? []) {
       const bs = bultos.get(i.itemListaId) ?? i.bultos;
-      const d = bs * i.unidadesPorBulto - i.unidadesPedidas;
+      const u = bs * i.unidadesPorBulto + (sueltas.get(i.itemListaId) ?? i.unidadesSueltas);
+      const d = u - i.unidadesPedidas;
       b += bs;
-      costo += bs * i.unidadesPorBulto * i.costoUnitario;
+      costo += u * i.costoUnitario;
       if (d > 0) sobran += d;
       if (d < 0) faltan -= d;
     }
     return { b, costo, sobran, faltan };
-  }, [compra, bultos]);
+  }, [compra, bultos, sueltas]);
 
   async function guardar() {
     if (!compra || cambios.length === 0) return;
     setGuardando(true);
     try {
-      aplicar(await actualizarBultos(compra.id, cambios.map((i) => ({ itemListaId: i.itemListaId, bultos: bultosDe(i) }))));
+      aplicar(await actualizarBultos(compra.id, cambios.map((i) => ({ itemListaId: i.itemListaId, bultos: bultosDe(i), unidades: sueltasDe(i) }))));
       message.success('Compra guardada');
     } catch (err) {
       message.error(mensajeDeError(err, 'No se pudo guardar'));
@@ -69,6 +74,7 @@ export function CompraPage() {
   function usarSugeridos() {
     if (!compra) return;
     setBultos(new Map(compra.items.map((i) => [i.itemListaId, i.bultosSugeridos])));
+    setSueltas(new Map(compra.items.map((i) => [i.itemListaId, i.sueltasSugeridas])));
   }
 
   async function accion(fn: () => Promise<unknown>, ok: string, despues?: () => void) {
@@ -99,7 +105,12 @@ export function CompraPage() {
       ),
     },
     { title: 'Pedido', dataIndex: 'unidadesPedidas', align: 'right', render: (v: number) => `${v} u.` },
-    { title: 'Sugerido', dataIndex: 'bultosSugeridos', align: 'right', render: (v: number) => `${v} b.` },
+    {
+      title: 'Sugerido',
+      align: 'right',
+      render: (_, i) => [i.bultosSugeridos > 0 && `${i.bultosSugeridos} b.`, i.sueltasSugeridas > 0 && `${i.sueltasSugeridas} u.`]
+        .filter(Boolean).join(' + ') || '0',
+    },
     {
       title: 'Bultos a comprar',
       width: 130,
@@ -111,12 +122,31 @@ export function CompraPage() {
           <b>{i.bultos}</b>
         ),
     },
-    { title: 'Compra', align: 'right', render: (_, i) => `${bultosDe(i) * i.unidadesPorBulto} u.` },
+    ...(compra.vendeSuelto ? [{
+      title: 'Unidades sueltas',
+      width: 150,
+      render: (_: unknown, i: ItemCompra) =>
+        editable ? (
+          <Flex vertical gap={2}>
+            <InputNumber min={0} precision={0} value={sueltasDe(i)} style={{ width: 90 }}
+              onChange={(v) => setSueltas((m) => new Map(m).set(i.itemListaId, v ?? 0))} />
+            {i.unidadesPorBulto > 1 && (
+              <Button type="link" size="small" style={{ padding: 0, alignSelf: 'flex-start' }}
+                onClick={() => setSueltas((m) => new Map(m).set(i.itemListaId, Math.floor(i.unidadesPorBulto / 2)))}>
+                Medio bulto ({Math.floor(i.unidadesPorBulto / 2)} u.)
+              </Button>
+            )}
+          </Flex>
+        ) : (
+          <b>{i.unidadesSueltas}</b>
+        ),
+    }] : []),
+    { title: 'Compra', align: 'right', render: (_, i) => `${compradas(i)} u.` },
     { title: 'Diferencia', render: (_, i) => <Diferencia valor={diferencia(i)} /> },
     {
       title: 'Costo',
       align: 'right',
-      render: (_, i) => formatearPesos(bultosDe(i) * i.unidadesPorBulto * i.costoUnitario),
+      render: (_, i) => formatearPesos(compradas(i) * i.costoUnitario),
     },
   ];
 
@@ -150,8 +180,12 @@ export function CompraPage() {
               styles={totales.faltan ? { content: { color: '#cf1322' } } : undefined} />
           </Flex>
           {!compra.tieneExcelOriginal && (
-            <Alert type="warning" showIcon style={{ marginBottom: 12 }}
-              title="Esta lista se cargó antes de que el sistema guardara el Excel original: se va a generar un Excel simple (código, descripción y bultos)." />
+            <Alert type="info" showIcon style={{ marginBottom: 12 }}
+              title="Este proveedor no tiene un Excel para completar: se genera una planilla de pedido (precio por unidad, bultos, unidades sueltas y total)." />
+          )}
+          {compra.vendeSuelto && editable && (
+            <Alert type="info" showIcon style={{ marginBottom: 12 }}
+              title={`${compra.proveedorNombre} vende por unidad: se sugiere exactamente lo que pidieron los clientes. Podés subir a medio bulto o bulto entero.`} />
           )}
           {editable && (
             <Flex gap={8} wrap>

@@ -21,7 +21,7 @@ interface Props {
   onCambio: (c: Compra) => void;
 }
 
-const comprado = (i: ItemCompra) => i.bultos * i.unidadesPorBulto;
+const comprado = (i: ItemCompra) => i.unidadesCompradas;
 /** Más de 0,05 % (la lista trae 4 decimales y el remito 2: no es un cambio de precio). */
 const distintos = (a: number, b: number) => Math.abs(a - b) > Math.max(0.01, b * 0.0005);
 const precioDistinto = (i: ItemCompra) => i.costoRemito != null && distintos(i.costoRemito, i.costoUnitario);

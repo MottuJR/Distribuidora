@@ -34,6 +34,9 @@ public record ItemCompraResponse(
         DestinoExtra destinoExtra,
         long faltaParaClientes,
         long extra,
-        long aStock
+        long aStock,
+        /** Proveedores que venden por unidad: unidades sueltas además de los bultos, y las sugeridas. */
+        int unidadesSueltas,
+        long sueltasSugeridas
 ) {
 }

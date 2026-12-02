@@ -67,6 +67,9 @@ public class ProveedorService {
         if (request.activo() != null) {
             proveedor.setActivo(request.activo());
         }
+        if (request.vendeSuelto() != null) {
+            proveedor.setVendeSuelto(request.vendeSuelto());
+        }
     }
 
     private static String vacioANull(String valor) {
