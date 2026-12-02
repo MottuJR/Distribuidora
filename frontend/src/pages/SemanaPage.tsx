@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Card, Flex, Input, Select, Table, Tag, Tooltip, Typography, message } from 'antd';
+import { Button, Card, Flex, Input, Select, Table, Tag, Tooltip, Typography, message } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { AppLayout } from '../layout/AppLayout';
@@ -8,6 +8,8 @@ import { mensajeDeError } from '../api/client';
 import { ETIQUETA_ORIGEN_MARGEN, type ItemLista } from '../types';
 import { useAuth } from '../auth/AuthContext';
 import { formatearPesos, normalizar } from '../utils/formato';
+import { ItemMovil } from '../components/ItemMovil';
+import { useEsCelular } from '../hooks/useEsCelular';
 
 /** Lo que se puede ofrecer esta semana: todas las listas vigentes juntas. */
 export function SemanaPage() {
@@ -19,6 +21,8 @@ export function SemanaPage() {
   const [proveedor, setProveedor] = useState<string>();
   const [categoria, setCategoria] = useState<string>();
   const [rubro, setRubro] = useState<string>();
+  const esCelular = useEsCelular();
+  const [mostrar, setMostrar] = useState(50);
 
   useEffect(() => {
     catalogoDeLaSemana()
@@ -111,8 +115,8 @@ export function SemanaPage() {
         extra={<Typography.Text type="secondary">{filtrados.length} productos</Typography.Text>}
       >
         <Flex gap={12} wrap style={{ marginBottom: 16 }}>
-          <Input allowClear autoFocus prefix={<SearchOutlined />} placeholder="Buscar por nombre o código" style={{ width: 280 }}
-            value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+          <Input allowClear autoFocus={!esCelular} prefix={<SearchOutlined />} placeholder="Buscar por nombre o código" style={{ width: esCelular ? '100%' : 280 }}
+            value={busqueda} onChange={(e) => { setBusqueda(e.target.value); setMostrar(50); }} />
           <Select allowClear placeholder="Proveedor" style={{ width: 200 }} value={proveedor} onChange={setProveedor}
             options={proveedores.map((p) => ({ value: p, label: p }))} />
           <Select allowClear placeholder="Rubro" style={{ width: 160 }} value={rubro} onChange={setRubro}
@@ -120,9 +124,28 @@ export function SemanaPage() {
           <Select allowClear placeholder="Categoría" style={{ width: 200 }} value={categoria} onChange={setCategoria}
             options={categorias.map((c) => ({ value: c, label: c }))} />
         </Flex>
+        {esCelular ? (
+          <>
+            {filtrados.slice(0, mostrar).map((i) => (
+              <ItemMovil key={i.itemId} titulo={i.nombre}
+                detalle={<>{[i.presentacion, i.proveedorNombre, `bulto x ${i.unidadesPorBulto}`].filter(Boolean).join(' · ')}
+                  {veCostos && <><br />costo {formatearPesos(i.costoUnitario ?? 0)} · margen {i.margenPorcentaje}%</>}</>}
+                accion={<Flex vertical align="end">
+                  <Typography.Text strong>{formatearPesos(i.precioUnitario)}</Typography.Text>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>bulto {formatearPesos(i.precioBulto)}</Typography.Text>
+                </Flex>} />
+            ))}
+            {filtrados.length > mostrar && (
+              <Button block style={{ marginTop: 12 }} onClick={() => setMostrar((m) => m + 50)}>
+                Mostrar más ({filtrados.length - mostrar} restantes)
+              </Button>
+            )}
+          </>
+        ) : (
         <Table size="small" columns={columnas} dataSource={filtrados} rowKey="itemId" loading={cargando}
           pagination={{ pageSize: 50, showSizeChanger: true, pageSizeOptions: [50, 100, 200] }}
           locale={{ emptyText: 'No hay listas vigentes. Cargá la lista de cada proveedor en "Listas".' }} />
+        )}
       </Card>
     </AppLayout>
   );

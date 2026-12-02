@@ -8,6 +8,8 @@ import type { ColumnsType } from 'antd/es/table';
 import { useNavigate } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
 import { CobroModal } from '../components/CobroModal';
+import { ItemMovil } from '../components/ItemMovil';
+import { useEsCelular } from '../hooks/useEsCelular';
 import { actualizarCliente, crearCliente, listarClientes, type ClientePayload } from '../api/clientes';
 import { buscarPedidos } from '../api/pedidos';
 import { cuentaCorriente, saldosClientes } from '../api/cobros';
@@ -29,6 +31,7 @@ function Saldo({ valor }: { valor: number }) {
 export function ClientesPage() {
   const { hasRole } = useAuth();
   const puedeEditar = hasRole('DUENO', 'VENDEDOR');
+  const esCelular = useEsCelular();
   const navigate = useNavigate();
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [saldos, setSaldos] = useState<Map<number, number>>(new Map());
@@ -137,28 +140,38 @@ export function ClientesPage() {
       <Card
         title="Clientes"
         extra={
-          <Flex gap={8} align="center">
-            <Typography.Text type="secondary">Deuda total: {formatearPesos(totalDeuda)}</Typography.Text>
+          <Flex gap={8} align="center" wrap>
+            {!esCelular && <Typography.Text type="secondary">Deuda total: {formatearPesos(totalDeuda)}</Typography.Text>}
             {puedeEditar && (
               <Button type="primary" icon={<PlusOutlined />} onClick={() => abrir(null)}>Nuevo cliente</Button>
             )}
           </Flex>
         }
       >
-        <Flex gap={12} align="center" style={{ marginBottom: 16 }}>
+        {esCelular && <Typography.Paragraph type="secondary">Deuda total: {formatearPesos(totalDeuda)}</Typography.Paragraph>}
+        <Flex gap={12} align="center" wrap style={{ marginBottom: 16 }}>
           <Input allowClear prefix={<SearchOutlined />} placeholder="Buscar por nombre, dirección o teléfono"
-            style={{ width: 320 }} value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+            style={{ width: esCelular ? '100%' : 320 }} value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
           <Checkbox checked={soloDeudores} onChange={(e) => setSoloDeudores(e.target.checked)}>Solo los que deben</Checkbox>
         </Flex>
-        <Table columns={columnas} dataSource={filtrados} rowKey="id" loading={cargando} pagination={{ pageSize: 50 }} />
+        {esCelular ? (
+          filtrados.map((c) => (
+            <ItemMovil key={c.id} onClick={() => abrirFicha(c)}
+              titulo={<>{c.nombre} {!c.activo && <Tag>Inactivo</Tag>}</>}
+              detalle={[[c.direccion, c.localidad].filter(Boolean).join(', '), c.telefono].filter(Boolean).join(' · ') || undefined}
+              accion={<Saldo valor={saldos.get(c.id) ?? 0} />} />
+          ))
+        ) : (
+          <Table columns={columnas} dataSource={filtrados} rowKey="id" loading={cargando} pagination={{ pageSize: 50 }} />
+        )}
       </Card>
 
-      <Drawer size={760} open={ficha != null} onClose={() => setFicha(null)} title={ficha?.nombre}
+      <Drawer size={esCelular ? '100%' : 760} open={ficha != null} onClose={() => setFicha(null)} title={ficha?.nombre}
         extra={puedeEditar && (
-          <Button type="primary" icon={<DollarOutlined />} onClick={() => setCobrando(true)}>Registrar cobro</Button>
+          <Button type="primary" icon={<DollarOutlined />} onClick={() => setCobrando(true)}>{esCelular ? 'Cobrar' : 'Registrar cobro'}</Button>
         )}>
         {cuenta && (
-          <Flex gap={40} style={{ marginBottom: 16 }}>
+          <Flex gap={esCelular ? 16 : 40} wrap style={{ marginBottom: 16 }}>
             <Statistic title="Saldo" valueRender={() => <Saldo valor={cuenta.saldo.saldo} />} />
             <Statistic title="Entregado" value={formatearPesos(cuenta.saldo.totalEntregado)} />
             <Statistic title="Cobrado" value={formatearPesos(cuenta.saldo.totalCobrado)} />
@@ -169,7 +182,16 @@ export function ClientesPage() {
             {
               key: 'cuenta',
               label: 'Cuenta corriente',
-              children: (
+              children: esCelular ? (
+                (cuenta?.movimientos ?? []).map((m) => (
+                  <ItemMovil key={m.tipo + m.referenciaId} titulo={m.descripcion} detalle={formatearFecha(m.fecha)}
+                    accion={<Flex vertical align="end">
+                      {m.debe ? <Typography.Text>+{formatearPesos(m.debe)}</Typography.Text>
+                        : <Typography.Text type="success">−{formatearPesos(m.haber)}</Typography.Text>}
+                      <span style={{ fontSize: 12 }}>saldo <Saldo valor={m.saldo} /></span>
+                    </Flex>} />
+                ))
+              ) : (
                 <Table size="small" rowKey={(m) => m.tipo + m.referenciaId} loading={cuenta == null}
                   dataSource={cuenta?.movimientos ?? []} pagination={{ pageSize: 20 }}
                   locale={{ emptyText: 'Sin movimientos' }}
@@ -185,7 +207,13 @@ export function ClientesPage() {
             {
               key: 'pedidos',
               label: 'Pedidos',
-              children: (
+              children: esCelular ? (
+                (pedidos ?? []).map((p) => (
+                  <ItemMovil key={p.id} onClick={() => navigate(`/pedidos/${p.id}`)} titulo={`Pedido N° ${p.id}`}
+                    detalle={<>{formatearFecha(p.fecha)} <Tag color={ESTADOS_PEDIDO[p.estado].color}>{ESTADOS_PEDIDO[p.estado].label}</Tag></>}
+                    accion={<Typography.Text strong>{formatearPesos(p.total)}</Typography.Text>} />
+                ))
+              ) : (
                 <Table size="small" rowKey="id" loading={pedidos == null} dataSource={pedidos ?? []}
                   pagination={{ pageSize: 20 }}
                   onRow={(p) => ({ onClick: () => navigate(`/pedidos/${p.id}`), style: { cursor: 'pointer' } })}

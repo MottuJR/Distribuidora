@@ -3,6 +3,8 @@ import { PlusOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import type { BultoConsolidado } from '../types';
 import { formatearCantidad } from '../utils/cantidad';
+import { useEsCelular } from '../hooks/useEsCelular';
+import { ItemMovil } from './ItemMovil';
 
 interface Props {
   filas: BultoConsolidado[];
@@ -17,6 +19,7 @@ interface Props {
  * Arriba los que están más cerca de cerrarse: son los más fáciles de completar.
  */
 export function BultosAbiertos({ filas, cargando, titulo, onCompletar }: Props) {
+  const esCelular = useEsCelular();
   const abiertos = filas
     .filter((f) => f.faltanParaCerrar > 0)
     .sort((a, b) => a.faltanParaCerrar - b.faltanParaCerrar || a.nombre.localeCompare(b.nombre));
@@ -66,11 +69,23 @@ export function BultosAbiertos({ filas, cargando, titulo, onCompletar }: Props) 
     <Card
       size="small"
       title={`${titulo ?? 'Bultos abiertos de la semana'} (${abiertos.length})`}
-      extra={<Typography.Text type="secondary">Lo pedido por todos los clientes que no completa un bulto</Typography.Text>}
+      extra={!esCelular && <Typography.Text type="secondary">Lo pedido por todos los clientes que no completa un bulto</Typography.Text>}
     >
+      {esCelular ? (
+        abiertos.length === 0 ? <Typography.Text type="secondary">Todos los bultos pedidos esta semana están completos</Typography.Text>
+          : abiertos.map((f) => (
+            <ItemMovil key={f.itemListaId} titulo={f.nombre}
+              detalle={<>{[f.presentacion, f.proveedorNombre, `bulto x ${f.unidadesPorBulto}`].filter(Boolean).join(' · ')}<br />
+                Pedido {f.unidadesPedidas} u. en {f.cantidadPedidos} {f.cantidadPedidos === 1 ? 'pedido' : 'pedidos'} ·{' '}
+                <Typography.Text type="warning">faltan {f.faltanParaCerrar} u.</Typography.Text></>}
+              accion={onCompletar && (f.pedidosCerrados ? <Tag>Cerrado</Tag>
+                : <Button icon={<PlusOutlined />} onClick={() => onCompletar(f)}>{f.faltanParaCerrar}</Button>)} />
+          ))
+      ) : (
       <Table size="small" columns={columnas} dataSource={abiertos} rowKey="itemListaId" loading={cargando}
         pagination={{ pageSize: 10, hideOnSinglePage: true }}
         locale={{ emptyText: 'Todos los bultos pedidos esta semana están completos' }} />
+      )}
     </Card>
   );
 }

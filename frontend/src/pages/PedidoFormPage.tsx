@@ -11,6 +11,8 @@ import { listarClientes } from '../api/clientes';
 import { actualizarPedido, bultosDeLaSemana, crearPedido, obtenerPedido } from '../api/pedidos';
 import { stockDisponible } from '../api/stock';
 import { BultosAbiertos } from '../components/BultosAbiertos';
+import { ItemMovil } from '../components/ItemMovil';
+import { useEsCelular } from '../hooks/useEsCelular';
 import { aBultos } from '../utils/bultos';
 import { mensajeDeError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
@@ -58,6 +60,7 @@ export function PedidoFormPage() {
   const navigate = useNavigate();
   const { hasRole } = useAuth();
   const pedidoId = id && id !== 'nuevo' ? Number(id) : null;
+  const esCelular = useEsCelular();
 
   const [cargando, setCargando] = useState(true);
   const [pedido, setPedido] = useState<Pedido | null>(null);
@@ -383,6 +386,72 @@ export function PedidoFormPage() {
     },
   ];
 
+  const detalleDe = (presentacion: string | null, proveedor: string, porBulto: number) =>
+    [presentacion, proveedor, `bulto x ${porBulto}`].filter(Boolean).join(' · ');
+
+  // --- Vista de celular: listas en vez de tablas y botones grandes. ---
+  const resultadosMovil = (
+    <div>
+      {resultados.length === 0 && <Typography.Text type="secondary">Ningún producto de la lista coincide</Typography.Text>}
+      {resultados.map((i) => (
+        <ItemMovil key={i.itemId} titulo={i.nombre}
+          detalle={<>{detalleDe(i.presentacion, i.proveedorNombre, i.unidadesPorBulto)}<br />
+            u. <b>{formatearPesos(i.precioUnitario)}</b> · bulto {formatearPesos(i.precioBulto)}</>}
+          accion={enPedido.has(claveLista(i.itemId)) ? <Tag color="green">Agregado</Tag>
+            : i.pedidosCerrados ? <Tag>Cerrado</Tag>
+              : <Button type="primary" icon={<PlusOutlined />} onClick={() => agregar(i)} />} />
+      ))}
+    </div>
+  );
+
+  const stockMovil = (
+    <div>
+      {resultadosStock.map((st) => (
+        <ItemMovil key={st.productoId} titulo={st.nombre}
+          detalle={<>{detalleDe(st.presentacion, st.proveedorNombre, st.unidadesPorBulto)}<br />
+            hay <b>{st.cantidad} u.</b> · u. {formatearPesos(st.precioUnitario)}</>}
+          accion={enPedido.has(claveStock(st.productoId)) ? <Tag color="green">Agregado</Tag>
+            : <Button type="primary" icon={<PlusOutlined />} onClick={() => agregarStock(st)} />} />
+      ))}
+    </div>
+  );
+
+  const lineasMovil = (
+    <div>
+      {lineas.map((l) => (
+        <ItemMovil key={l.clave} titulo={l.descripcion}
+          detalle={detalleDe(l.presentacion, l.proveedorNombre, l.unidadesPorBulto)}
+          accion={editable && (
+            <Button type="text" danger icon={<DeleteOutlined />}
+              onClick={() => setLineas((ls) => ls.filter((x) => x.clave !== l.clave))} />
+          )}>
+          {l.productoStockId != null ? (
+            <div style={{ fontSize: 12 }}>
+              <Tag color="purple" icon={<InboxOutlined />}>Del depósito</Tag>
+              <Typography.Text type={cantidad(l) > maximoStock(l.productoStockId) ? 'danger' : 'secondary'}>
+                hay {maximoStock(l.productoStockId)} u.
+              </Typography.Text>
+            </div>
+          ) : (
+            <NotaBulto b={bultosConEstePedido.get(l.itemListaId!)} />
+          )}
+          <Flex gap={8} align="center" wrap style={{ marginTop: 8 }}>
+            <InputNumber mode="spinner" min={0} precision={0} inputMode="numeric" value={l.bultos} disabled={!editable}
+              prefix="Bultos" style={{ width: 150 }} onChange={(v) => cambiar(l.clave, 'bultos', v)} />
+            <InputNumber mode="spinner" min={0} precision={0} inputMode="numeric" value={l.unidades} disabled={!editable}
+              prefix="Unid." style={{ width: 150 }} onChange={(v) => cambiar(l.clave, 'unidades', v)} />
+          </Flex>
+          <Flex justify="space-between" style={{ marginTop: 6 }}>
+            <Typography.Text type={cantidad(l) === 0 ? 'danger' : 'secondary'}>
+              {cantidad(l)} u. × {formatearPesos(l.precioUnitario)}
+            </Typography.Text>
+            <Typography.Text strong>{formatearPesos(cantidad(l) * l.precioUnitario)}</Typography.Text>
+          </Flex>
+        </ItemMovil>
+      ))}
+    </div>
+  );
+
   if (cargando) {
     return <AppLayout><Spin /></AppLayout>;
   }
@@ -404,7 +473,7 @@ export function PedidoFormPage() {
           }
         >
           <Flex gap={12} wrap>
-            <Select showSearch optionFilterProp="label" placeholder="Cliente" style={{ width: 320 }} value={clienteId}
+            <Select showSearch optionFilterProp="label" placeholder="Cliente" style={{ width: esCelular ? '100%' : 320 }} value={clienteId}
               onChange={setClienteId} disabled={!editable}
               options={clientes.filter((c) => c.activo || c.id === clienteId).map((c) => ({
                 value: c.id,
@@ -421,10 +490,10 @@ export function PedidoFormPage() {
               <Alert type="warning" showIcon title="No hay listas vigentes: cargá la lista de la semana primero." />
             ) : (
               <>
-                <Input autoFocus allowClear size="large" prefix={<SearchOutlined />}
-                  placeholder="Buscar por nombre, presentación o código (ej: yerba playadito 1kg)"
+                <Input autoFocus={!esCelular} allowClear size="large" prefix={<SearchOutlined />}
+                  placeholder={esCelular ? 'Buscar producto o código' : 'Buscar por nombre, presentación o código (ej: yerba playadito 1kg)'}
                   value={busqueda} onChange={(e) => setBusqueda(e.target.value)} style={{ marginBottom: 8 }} />
-                {busqueda.trim().length >= 2 && (
+                {busqueda.trim().length >= 2 && (esCelular ? resultadosMovil :
                   <Table size="small" columns={columnasResultados} dataSource={resultados} rowKey="itemId"
                     pagination={false} locale={{ emptyText: 'Ningún producto de la lista coincide' }} />
                 )}
@@ -435,7 +504,7 @@ export function PedidoFormPage() {
 
         {editable && (
           <Card size="small" title={<><InboxOutlined /> Stock del depósito ({deposito.length})</>}
-            extra={<Typography.Text type="secondary">Lo que tenemos guardado: se vende hasta agotarlo</Typography.Text>}>
+            extra={!esCelular && <Typography.Text type="secondary">Lo que tenemos guardado: se vende hasta agotarlo</Typography.Text>}>
             {deposito.length === 0 ? (
               <Typography.Text type="secondary">No hay nada en el depósito.</Typography.Text>
             ) : (
@@ -444,8 +513,10 @@ export function PedidoFormPage() {
                   <Input allowClear prefix={<SearchOutlined />} placeholder="Buscar en el depósito"
                     value={busquedaStock} onChange={(e) => setBusquedaStock(e.target.value)} style={{ marginBottom: 8 }} />
                 )}
-                <Table size="small" columns={columnasStock} dataSource={resultadosStock} rowKey="productoId"
-                  pagination={{ pageSize: 5, hideOnSinglePage: true }} />
+                {esCelular ? stockMovil : (
+                  <Table size="small" columns={columnasStock} dataSource={resultadosStock} rowKey="productoId"
+                    pagination={{ pageSize: 5, hideOnSinglePage: true }} />
+                )}
               </>
             )}
           </Card>
@@ -453,14 +524,14 @@ export function PedidoFormPage() {
 
         <Card
           title={`Productos del pedido (${lineas.length})`}
-          extra={<Typography.Title level={4} style={{ margin: 0 }}>Total {formatearPesos(total)}</Typography.Title>}
+          extra={!esCelular && <Typography.Title level={4} style={{ margin: 0 }}>Total {formatearPesos(total)}</Typography.Title>}
         >
           {lineas.length === 0 ? (
             <Empty description="Buscá productos arriba y agregalos" />
           ) : (
-            <Table size="small" columns={columnasLineas} dataSource={lineas} rowKey="clave" pagination={false} />
+            esCelular ? lineasMovil : <Table size="small" columns={columnasLineas} dataSource={lineas} rowKey="clave" pagination={false} />
           )}
-          {editable && (
+          {editable && !esCelular && (
             <Flex justify="end" gap={8} style={{ marginTop: 16 }}>
               <Button onClick={() => navigate('/pedidos')}>Volver</Button>
               <Button type="primary" size="large" loading={guardando} onClick={guardar}>
@@ -473,6 +544,23 @@ export function PedidoFormPage() {
         {editable && (
           <BultosAbiertos filas={[...bultosConEstePedido.values()]} onCompletar={completar}
             titulo="Bultos abiertos de la semana (contando este pedido)" />
+        )}
+
+        {/* En el celular el total y el botón quedan fijos abajo, siempre a mano. */}
+        {editable && esCelular && (
+          <>
+            <div style={{ height: 64 }} />
+            <Flex align="center" gap={8} style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 20, padding: '8px 12px',
+              background: 'white', boxShadow: '0 -2px 8px rgba(0,0,0,0.12)' }}>
+              <div style={{ flex: 1 }}>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>{lineas.length} productos</Typography.Text>
+                <div><Typography.Text strong style={{ fontSize: 18 }}>{formatearPesos(total)}</Typography.Text></div>
+              </div>
+              <Button type="primary" size="large" loading={guardando} onClick={guardar}>
+                {pedidoId ? 'Guardar' : 'Confirmar pedido'}
+              </Button>
+            </Flex>
+          </>
         )}
       </Flex>
     </AppLayout>

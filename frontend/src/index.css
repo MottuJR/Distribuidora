@@ -46,3 +46,37 @@ body {
   background: rgba(255, 255, 255, 0.4);
   border-radius: 4px;
 }
+
+/* Tablas que no entran en pantallas chicas: se deslizan de costado en vez de romper la página. */
+.ant-table-wrapper .ant-table-content {
+  overflow-x: auto;
+}
+
+@media (max-width: 767px) {
+  /* Cards más compactas en el celular. */
+  .ant-card .ant-card-body {
+    padding: 12px;
+  }
+  .ant-card .ant-card-head {
+    padding: 0 12px;
+  }
+  .ant-card .ant-card-head-wrapper {
+    flex-wrap: wrap;
+  }
+  .ant-card .ant-card-extra {
+    margin-inline-start: 0;
+    padding-bottom: 8px;
+  }
+  /* Los modales ocupan casi todo el ancho. */
+  .ant-modal {
+    max-width: calc(100vw - 16px);
+    margin: 8px auto;
+  }
+  /* 16 px evita que el iPhone haga zoom al tocar un campo. */
+  input,
+  textarea,
+  .ant-select-selector,
+  .ant-input-number-input {
+    font-size: 16px !important;
+  }
+}

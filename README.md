@@ -27,6 +27,7 @@ Distintos a los del ERP de panadería para poder correr los dos a la vez:
 Usuario inicial (solo desarrollo): `admin@distribuidora.local` / `changeme123`.
 
 ## Módulos implementados
+- **Celular**: la app se adapta a pantallas chicas (menos de 768 px). Menú en panel lateral (botón ☰); tomar pedido, pedidos, clientes (con su cuenta corriente), lista de la semana y bultos abiertos se ven como listas en vez de tablas, con botones grandes y, al tomar pedido, el total y "Confirmar" fijos abajo. Las demás tablas se deslizan de costado.
 - **Inicio**: además del saludo, accesos a los módulos en tarjetas agrupadas por función (Ventas, Compras y depósito, Catálogo, Administración); cada usuario ve solo los de su rol.
 - **Proveedores** y **categorías** (cada categoría puede tener su margen).
 - **Listas de proveedores**: se sube el Excel de cada proveedor por separado y se ve una vista previa antes de importar: productos nuevos, cambios de precio, de nombre y de unidades por bulto, los que dejan de venir y las filas con error. Al confirmar queda **vigente** y la anterior de ese proveedor queda **retirada**. También se puede retirar a mano. Las listas no se borran: quedan en el historial.

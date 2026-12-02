@@ -8,6 +8,8 @@ import { AppLayout } from '../layout/AppLayout';
 import { CobroModal } from '../components/CobroModal';
 import { buscarPedidos, bultosDeLaSemana, cancelarPedido, entregarPedido } from '../api/pedidos';
 import { BultosAbiertos } from '../components/BultosAbiertos';
+import { ItemMovil } from '../components/ItemMovil';
+import { useEsCelular } from '../hooks/useEsCelular';
 import { listarClientes } from '../api/clientes';
 import { mensajeDeError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
@@ -20,6 +22,7 @@ export function PedidosPage() {
   const puedeTomar = hasRole('DUENO', 'VENDEDOR');
   // El vendedor no ve costos: el backend se los manda en null.
   const verCostos = hasRole('DUENO', 'DEPOSITO');
+  const esCelular = useEsCelular();
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -129,7 +132,7 @@ export function PedidosPage() {
         extra={
           puedeTomar && (
             <Link to="/pedidos/nuevo">
-              <Button type="primary" icon={<PlusOutlined />}>Nuevo pedido</Button>
+              <Button type="primary" size={esCelular ? 'large' : undefined} icon={<PlusOutlined />}>Nuevo pedido</Button>
             </Link>
           )
         }
@@ -137,7 +140,7 @@ export function PedidosPage() {
         <Flex gap={12} wrap align="center" style={{ marginBottom: 16 }}>
           <Select allowClear placeholder="Estado" style={{ width: 160 }} value={estado} onChange={setEstado}
             options={Object.entries(ESTADOS_PEDIDO).map(([value, e]) => ({ value, label: e.label }))} />
-          <Select allowClear showSearch optionFilterProp="label" placeholder="Cliente" style={{ width: 240 }}
+          <Select allowClear showSearch optionFilterProp="label" placeholder="Cliente" style={{ width: esCelular ? '100%' : 240 }}
             value={clienteId} onChange={setClienteId} options={clientes.map((c) => ({ value: c.id, label: c.nombre }))} />
           <DatePicker.RangePicker value={rango} format="DD/MM/YYYY"
             onChange={(v) => setRango(v && v[0] && v[1] ? [v[0], v[1]] : null)} />
@@ -153,7 +156,27 @@ export function PedidosPage() {
             <Col xs={12} md={6}><Statistic title="Margen sobre el costo" value={costo > 0 ? `${((ganancia / costo) * 100).toFixed(1)} %` : '—'} /></Col>
           </Row>
         )}
-        <Table columns={columnas} dataSource={pedidos} rowKey="id" loading={cargando} pagination={{ pageSize: 50 }} />
+        {esCelular ? (
+          pedidos.map((p) => (
+            <ItemMovil key={p.id} onClick={() => navigate(`/pedidos/${p.id}`)}
+              titulo={<>N° {p.id} · {p.clienteNombre}</>}
+              detalle={<>{formatearFecha(p.fecha)} · {p.cantidadItems} productos · {p.vendedorNombre}{' '}
+                <Tag color={ESTADOS_PEDIDO[p.estado].color}>{ESTADOS_PEDIDO[p.estado].label}</Tag></>}
+              accion={<Typography.Text strong>{formatearPesos(p.total)}</Typography.Text>}>
+              {p.estado === 'PENDIENTE' && puedeTomar && (
+                <Flex gap={8} style={{ marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
+                  <Popconfirm title="¿Marcar como entregado?" okText="Entregado" cancelText="Volver"
+                    onConfirm={async () => { if (await accion(entregarPedido, p.id, 'Pedido entregado')) setCobrando(p); }}>
+                    <Button icon={<CheckOutlined />}>Entregado</Button>
+                  </Popconfirm>
+                  <Button icon={<FileTextOutlined />} onClick={() => window.open(`/pedidos/${p.id}/remito`, '_blank')}>Remito</Button>
+                </Flex>
+              )}
+            </ItemMovil>
+          ))
+        ) : (
+          <Table columns={columnas} dataSource={pedidos} rowKey="id" loading={cargando} pagination={{ pageSize: 50 }} />
+        )}
       </Card>
       <div style={{ marginTop: 16 }}>
         <BultosAbiertos filas={bultos} cargando={cargandoBultos} />
