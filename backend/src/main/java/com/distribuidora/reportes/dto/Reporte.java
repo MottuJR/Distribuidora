@@ -20,18 +20,21 @@ public record Reporte(
         List<Grupo> clientes,
         List<Grupo> vendedores,
         List<Grupo> cobrosPorDestino,
+        /** En Grupo.vendido va el monto gastado y en pedidos la cantidad de gastos. */
+        List<Grupo> gastosPorCategoria,
         List<CambioCosto> cambiosDeCosto,
         List<MasBarato> masBaratoEnOtroProveedor,
         List<EnStock> stock
 ) {
 
     public record Totales(BigDecimal vendido, BigDecimal costo, BigDecimal ganancia, long pedidos, long clientes,
-                          long unidades, BigDecimal cobrado, BigDecimal valorStock) {
+                          long unidades, BigDecimal cobrado, BigDecimal valorStock, BigDecimal gastos, BigDecimal neto) {
     }
 
     /** inicio = primer día del día/semana/mes. */
+    /** neto = ganancia − gastos del período. */
     public record Periodo(LocalDate inicio, BigDecimal vendido, BigDecimal costo, BigDecimal ganancia, BigDecimal cobrado,
-                         long pedidos) {
+                         long pedidos, BigDecimal gastos, BigDecimal neto) {
     }
 
     public record ProductoVendido(Long productoId, String nombre, String presentacion, String proveedor, String categoria,

@@ -16,7 +16,14 @@ import { ItemMovil } from '../components/ItemMovil';
 import { useEsCelular } from '../hooks/useEsCelular';
 import { formatearPesos } from '../utils/formato';
 
-const COLOR = { vendido: '#1677ff', costo: '#bfbfbf', ganancia: '#52c41a', cobrado: '#fa8c16' };
+const COLOR = { vendido: '#1677ff', costo: '#bfbfbf', ganancia: '#52c41a', cobrado: '#fa8c16', gastos: '#ff4d4f', neto: '#237804' };
+
+type Vista = 'bruta' | 'neto' | 'gastos';
+const VISTAS: { value: Vista; label: string }[] = [
+  { value: 'bruta', label: 'Ganancia de ventas' },
+  { value: 'neto', label: 'Con gastos (neto)' },
+  { value: 'gastos', label: 'Solo gastos' },
+];
 const PALETA = ['#1677ff', '#52c41a', '#fa8c16', '#722ed1', '#13c2c2', '#eb2f96', '#faad14', '#2f54eb', '#a0d911', '#8c8c8c'];
 
 /** $1,2M / $350k, para los ejes. */
@@ -61,6 +68,7 @@ export function ReportesPage() {
   const [reporte, setReporte] = useState<Reporte | null>(null);
   const [cargando, setCargando] = useState(true);
   const [metrica, setMetrica] = useState<Metrica>('vendido');
+  const [vista, setVista] = useState<Vista>('neto');
 
   useEffect(() => {
     let vigente = true;
@@ -160,7 +168,8 @@ export function ReportesPage() {
       children: (
         <Row gutter={[16, 16]}>
           <Col xs={24} xl={16}>
-            <Seccion titulo="Vendido, costo y ganancia" ayuda="Pedidos no cancelados, por fecha en que se tomaron. Costo = lo que se paga al proveedor.">
+            <Seccion titulo="Cuánto se ganó" ayuda="Ventas = pedidos no cancelados, por fecha en que se tomaron. Costo = lo que se paga al proveedor. Neto = ganancia de ventas − gastos.">
+              <Segmented block={esCelular} options={VISTAS} value={vista} onChange={(v) => setVista(v as Vista)} style={{ marginBottom: 12 }} />
               <ResponsiveContainer width="100%" height={alto}>
                 <ComposedChart data={serie} margin={{ left: 8, right: 8 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} />
@@ -168,9 +177,12 @@ export function ReportesPage() {
                   <YAxis tickFormatter={pesosCortos} width={esCelular ? 56 : 72} tick={{ fontSize: 12 }} />
                   <Tooltip formatter={(v) => formatearPesos(Number(v))} />
                   <Legend />
-                  <Bar dataKey="costo" name="Costo" stackId="v" fill={COLOR.costo} />
-                  <Bar dataKey="ganancia" name="Ganancia" stackId="v" fill={COLOR.ganancia} />
-                  <Line dataKey="cobrado" name="Cobrado" stroke={COLOR.cobrado} strokeWidth={2} dot />
+                  {vista === 'bruta' && <Bar dataKey="costo" name="Costo" stackId="v" fill={COLOR.costo} />}
+                  {vista === 'bruta' && <Bar dataKey="ganancia" name="Ganancia" stackId="v" fill={COLOR.ganancia} />}
+                  {vista === 'bruta' && <Line dataKey="cobrado" name="Cobrado" stroke={COLOR.cobrado} strokeWidth={2} dot />}
+                  {vista === 'neto' && <Bar dataKey="ganancia" name="Ganancia de ventas" fill={COLOR.ganancia} />}
+                  {vista !== 'bruta' && <Bar dataKey="gastos" name="Gastos" fill={COLOR.gastos} />}
+                  {vista === 'neto' && <Line dataKey="neto" name="Neto" stroke={COLOR.neto} strokeWidth={3} dot />}
                 </ComposedChart>
               </ResponsiveContainer>
             </Seccion>
@@ -189,6 +201,45 @@ export function ReportesPage() {
                   </PieChart>
                 </ResponsiveContainer>
               )}
+            </Seccion>
+          </Col>
+          <Col xs={24} lg={12}>
+            <Seccion titulo="Gastos por categoría" ayuda="Gastos no anulados del período (se cargan en Gastos).">
+              {reporte.gastosPorCategoria.length === 0 ? <Empty description="Sin gastos en el período" /> : (
+                <ResponsiveContainer width="100%" height={alto}>
+                  <PieChart>
+                    <Pie data={reporte.gastosPorCategoria} dataKey="vendido" nameKey="nombre" innerRadius="45%" outerRadius="75%"
+                      label={(e) => pct(Number(e.value), t.gastos)}>
+                      {reporte.gastosPorCategoria.map((_, i) => <Cell key={i} fill={PALETA[(i + 2) % PALETA.length]} />)}
+                    </Pie>
+                    <Tooltip formatter={(v) => formatearPesos(Number(v))} />
+                    <Legend />
+                  </PieChart>
+                </ResponsiveContainer>
+              )}
+            </Seccion>
+          </Col>
+          <Col xs={24} lg={12}>
+            <Seccion titulo="Resultado del período">
+              <Flex vertical gap={8} style={{ fontSize: 16 }}>
+                {[
+                  ['Vendido', t.vendido, undefined],
+                  ['− Costo de la mercadería', -t.costo, undefined],
+                  ['= Ganancia de ventas', t.ganancia, COLOR.ganancia],
+                  ['− Gastos', -t.gastos, COLOR.gastos],
+                ].map(([label, valor, color]) => (
+                  <Flex key={String(label)} justify="space-between">
+                    <span>{label}</span><span style={{ color: color as string | undefined }}>{formatearPesos(valor as number)}</span>
+                  </Flex>
+                ))}
+                <Flex justify="space-between" style={{ borderTop: '2px solid #f0f0f0', paddingTop: 8, fontWeight: 600, fontSize: 18 }}>
+                  <span>= Ganancia neta</span>
+                  <span style={{ color: t.neto >= 0 ? COLOR.neto : COLOR.gastos }}>{formatearPesos(t.neto)}</span>
+                </Flex>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  Cobrado en el período: {formatearPesos(t.cobrado)} (lo vendido y no cobrado queda en cuenta corriente).
+                </Typography.Text>
+              </Flex>
             </Seccion>
           </Col>
           <Col xs={24} lg={12}>
@@ -331,13 +382,15 @@ export function ReportesPage() {
             { titulo: 'Vendido', valor: formatearPesos(t.vendido), color: COLOR.vendido },
             { titulo: 'Costo', valor: formatearPesos(t.costo) },
             { titulo: `Ganancia (${pct(t.ganancia, t.costo)} s/costo)`, valor: formatearPesos(t.ganancia), color: '#3f8600' },
+            { titulo: 'Gastos', valor: formatearPesos(t.gastos), color: COLOR.gastos },
+            { titulo: 'Ganancia neta', valor: formatearPesos(t.neto), color: t.neto >= 0 ? COLOR.neto : COLOR.gastos },
             { titulo: 'Cobrado', valor: formatearPesos(t.cobrado), color: COLOR.cobrado },
             { titulo: 'Pedidos', valor: String(t.pedidos) },
             { titulo: 'Ticket promedio', valor: formatearPesos(t.pedidos ? t.vendido / t.pedidos : 0) },
             { titulo: 'Clientes que compraron', valor: String(t.clientes) },
             { titulo: 'Depósito (a costo)', valor: formatearPesos(t.valorStock) },
           ].map((k) => (
-            <Col key={k.titulo} xs={12} md={6} xl={3}>
+            <Col key={k.titulo} xs={12} md={6} xl={4}>
               <Card size="small" style={{ height: '100%' }}>
                 <Statistic title={k.titulo} value={k.valor}
                   styles={{ content: { color: k.color, fontSize: esCelular ? 17 : 20 } }} />

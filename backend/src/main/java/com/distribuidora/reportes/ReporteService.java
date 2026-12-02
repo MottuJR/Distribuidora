@@ -66,17 +66,19 @@ public class ReporteService {
         List<Grupo> cobros = cobrosPorDestino(p);
         BigDecimal cobrado = cobros.stream().map(Grupo::vendido).reduce(BigDecimal.ZERO, BigDecimal::add);
         List<EnStock> stock = stock(p);
-        return new Reporte(desde, hasta, agrupacion, totales(p, cobrado, stock), serie(p), productos,
+        List<Grupo> gastos = gastosPorCategoria(p);
+        BigDecimal gastado = gastos.stream().map(Grupo::vendido).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new Reporte(desde, hasta, agrupacion, totales(p, cobrado, stock, gastado), serie(p), productos,
                 agrupado(p, "coalesce(cat.nombre, 'Sin categoría')",
                         "JOIN productos pr ON pr.id = i.producto_id LEFT JOIN categorias cat ON cat.id = pr.categoria_id", 50),
                 agrupado(p, "prov.nombre",
                         "JOIN productos pr ON pr.id = i.producto_id JOIN proveedores prov ON prov.id = pr.proveedor_id", 50),
                 agrupado(p, "c.nombre", "JOIN clientes c ON c.id = p.cliente_id", 15),
                 agrupado(p, "u.nombre", "JOIN usuarios u ON u.id = p.vendedor_id", 50),
-                cobros, cambiosDeCosto(p), masBarato(p), stock);
+                cobros, gastos, cambiosDeCosto(p), masBarato(p), stock);
     }
 
-    private Totales totales(MapSqlParameterSource p, BigDecimal cobrado, List<EnStock> stock) {
+    private Totales totales(MapSqlParameterSource p, BigDecimal cobrado, List<EnStock> stock, BigDecimal gastos) {
         return jdbc.queryForObject("""
                 SELECT coalesce(sum(i.subtotal), 0) AS vendido,
                        coalesce(sum(i.costo_unitario * i.cantidad_total), 0) AS costo,
@@ -88,7 +90,8 @@ public class ReporteService {
             BigDecimal costo = plata(rs, "costo");
             return new Totales(vendido, costo, vendido.subtract(costo), rs.getLong("pedidos"), rs.getLong("clientes"),
                     rs.getLong("unidades"), cobrado,
-                    stock.stream().map(EnStock::valorCosto).reduce(BigDecimal.ZERO, BigDecimal::add));
+                    stock.stream().map(EnStock::valorCosto).reduce(BigDecimal.ZERO, BigDecimal::add), gastos,
+                    vendido.subtract(costo).subtract(gastos));
         });
     }
 
@@ -110,18 +113,25 @@ public class ReporteService {
                     FROM cobros c
                     WHERE NOT c.anulado AND %s::date BETWEEN :desde AND :hasta
                     GROUP BY 1
+                ), gastado AS (
+                    SELECT date_trunc(:unidad, g.fecha)::date AS inicio, sum(g.monto) AS gastos
+                    FROM gastos g
+                    WHERE NOT g.anulado AND g.fecha BETWEEN :desde AND :hasta
+                    GROUP BY 1
                 )
-                SELECT pe.inicio, coalesce(v.vendido, 0) AS vendido, coalesce(v.costo, 0) AS costo,
+                SELECT pe.inicio, coalesce(ga.gastos, 0) AS gastos, coalesce(v.vendido, 0) AS vendido, coalesce(v.costo, 0) AS costo,
                        coalesce(v.pedidos, 0) AS pedidos, coalesce(co.cobrado, 0) AS cobrado
                 FROM periodos pe
                 LEFT JOIN ventas v ON v.inicio = pe.inicio
                 LEFT JOIN cobrado co ON co.inicio = pe.inicio
+                LEFT JOIN gastado ga ON ga.inicio = pe.inicio
                 ORDER BY pe.inicio
                 """.formatted(periodoVenta, VENTAS, periodoCobro, LOCAL.formatted("c.fecha")), p, (rs, n) -> {
             BigDecimal vendido = plata(rs, "vendido");
             BigDecimal costo = plata(rs, "costo");
+            BigDecimal gastos = plata(rs, "gastos");
             return new Periodo(rs.getDate("inicio").toLocalDate(), vendido, costo, vendido.subtract(costo),
-                    plata(rs, "cobrado"), rs.getLong("pedidos"));
+                    plata(rs, "cobrado"), rs.getLong("pedidos"), gastos, vendido.subtract(costo).subtract(gastos));
         });
     }
 
@@ -170,6 +180,16 @@ public class ReporteService {
                 ORDER BY monto DESC
                 """.formatted(LOCAL.formatted("c.fecha")), p,
                 (rs, n) -> new Grupo(rs.getString("nombre"), plata(rs, "monto"), BigDecimal.ZERO, rs.getLong("cobros")));
+    }
+
+    private List<Grupo> gastosPorCategoria(MapSqlParameterSource p) {
+        return jdbc.query("""
+                SELECT cg.nombre, sum(g.monto) AS monto, count(*) AS cantidad
+                FROM gastos g JOIN categorias_gasto cg ON cg.id = g.categoria_id
+                WHERE NOT g.anulado AND g.fecha BETWEEN :desde AND :hasta
+                GROUP BY cg.nombre
+                ORDER BY monto DESC
+                """, p, (rs, n) -> new Grupo(rs.getString("nombre"), plata(rs, "monto"), BigDecimal.ZERO, rs.getLong("cantidad")));
     }
 
     /** Lista vigente contra la lista anterior del mismo proveedor: qué subió y qué bajó esta semana. */

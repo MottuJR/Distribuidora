@@ -11,6 +11,9 @@ export interface Totales {
   unidades: number;
   cobrado: number;
   valorStock: number;
+  gastos: number;
+  /** ganancia − gastos */
+  neto: number;
 }
 
 export interface Periodo {
@@ -20,6 +23,8 @@ export interface Periodo {
   ganancia: number;
   cobrado: number;
   pedidos: number;
+  gastos: number;
+  neto: number;
 }
 
 export interface ProductoVendido {
@@ -89,6 +94,8 @@ export interface Reporte {
   vendedores: Grupo[];
   /** En "vendido" va lo cobrado y en "pedidos" la cantidad de cobros. */
   cobrosPorDestino: Grupo[];
+  /** En "vendido" va lo gastado y en "pedidos" la cantidad de gastos. */
+  gastosPorCategoria: Grupo[];
   cambiosDeCosto: CambioCosto[];
   masBaratoEnOtroProveedor: MasBarato[];
   stock: EnStock[];
