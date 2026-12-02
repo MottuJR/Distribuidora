@@ -1,6 +1,6 @@
 # Sistema Distribuidora — Documento de diseño
 
-Estado: v0.2 (2026-12-01). Implementado: 3.1 Proveedores y listas, 3.2 Catálogo (falta precio de venta, ver 3.3). Basado en el ERP de panadería (`MottuJR/ERP`): mismo stack y arquitectura.
+Estado: v0.3 (2026-12-02). Implementado: 3.1 Proveedores y listas, 3.2 Catálogo, 3.3 Precios de venta. Basado en el ERP de panadería (`MottuJR/ERP`): mismo stack y arquitectura.
 
 ## 1. Flujo semanal del negocio
 
@@ -31,11 +31,12 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 ### 3.1 Proveedores y listas semanales
 - **Proveedor**: datos básicos. Se pueden agregar más.
 - **Importación de lista** (Excel, una por proveedor, por separado): columnas código de barras, descripción, presentación, unidades por bulto, **precio por unidad**.
-- **Formato real del mayorista** (archivos `LISTA 2*.xlsx`, unos 2.250 productos por semana): 3 hojas (`ALMACEN`, `BEBIDAS`, `LIMP Y PERF`) con las columnas `Descripción | Presentación | U. x Bulto | PRECIO | Bultos x Pallet | Bultos x Base Pallet | Stock CD | Código de Barra | PEDIDO`. El precio viene con 4 decimales.
+- **Formato de Mariano Max** (archivos `LISTA 2*.xlsx`, unos 2.250 productos por semana): 3 hojas (`ALMACEN`, `BEBIDAS`, `LIMP Y PERF`) con las columnas `Descripción | Presentación | U. x Bulto | PRECIO | Bultos x Pallet | Bultos x Base Pallet | Stock CD | Código de Barra | PEDIDO`. El precio viene con 4 decimales.
   - La hoja se guarda como **rubro** del producto (sirve para filtrar y para asignar categorías en lote). Las categorías las arma la distribuidora.
-  - `Stock CD` = No → el producto se importa igual, marcado "sin stock en el proveedor". *Pendiente: ¿se puede vender igual?*
+  - `Stock CD` = No → el producto se importa igual, marcado "sin stock en el proveedor". Probablemente sea el stock en el centro de distribución del mayorista. Se puede seguir ofreciendo, con el aviso a la vista. *A confirmar con el mayorista.*
   - De una semana a otra entran y salen unos 200 productos y cambian de precio entre 150 y 400.
-  - La columna `PEDIDO` viene vacía. *Idea a confirmar: armar la compra al mayorista completando esa columna en su mismo Excel.*
+  - La columna `PEDIDO` viene vacía. La distribuidora la completa y le devuelve el Excel al mayorista: es el pedido de compra. El sistema va a generar ese archivo al cerrar la toma de pedidos (ver 3.5).
+- **Baggio** manda otro formato. *Falta un ejemplo.* El lector busca las columnas por título, así que puede funcionar sin cambios.
 - Cada importación crea una `ListaProveedor` (proveedor, fecha, estado) con sus ítems.
 - Estados de la lista: `VIGENTE` (es la que se ofrece al cliente) → `RETIRADA`. Cuando ya no hace falta, la lista se **retira**: deja de ofrecerse, pero no se borra físicamente porque los pedidos ya tomados la referencian. Una sola lista vigente por proveedor; cargar la nueva retira la anterior.
 - La primera vez que aparece un producto, se carga con el nombre del Excel.
@@ -52,8 +53,9 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 - Un producto está **disponible para vender** solo si figura en la lista vigente de su proveedor, o si tiene stock.
 
 ### 3.3 Precios de venta
-- Precio de venta = costo por unidad × (1 + margen %).
-- Margen con prioridad: **por producto** > **por categoría** > **general**.
+- Precio de venta = costo por unidad × (1 + margen %), **con centavos** (sin redondear a $10 o $50). El precio del bulto es el precio unitario por las unidades del bulto.
+- Margen con prioridad: **por producto** > **por categoría** > **general** (pantalla Configuración, solo el dueño). Los cambios de margen quedan auditados.
+- El vendedor ve solo precios de venta: el backend no le manda costos ni márgenes.
 - El precio queda congelado en cada línea del pedido al momento de tomarlo.
 
 ### 3.4 Pedidos de clientes

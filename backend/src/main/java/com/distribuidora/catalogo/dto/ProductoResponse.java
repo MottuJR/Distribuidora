@@ -1,6 +1,8 @@
 package com.distribuidora.catalogo.dto;
 
 import com.distribuidora.catalogo.EstadoRevision;
+import com.distribuidora.catalogo.OrigenMargen;
+import com.distribuidora.catalogo.PrecioVenta;
 import com.distribuidora.catalogo.Producto;
 
 import java.math.BigDecimal;
@@ -20,11 +22,15 @@ public record ProductoResponse(
         Long categoriaId,
         String categoriaNombre,
         BigDecimal margenPorcentaje,
+        BigDecimal margenEfectivo,
+        OrigenMargen origenMargen,
+        BigDecimal precioUnitario,
+        BigDecimal precioBulto,
         EstadoRevision estadoRevision,
         boolean activo
 ) {
 
-    public static ProductoResponse from(Producto p) {
+    public static ProductoResponse from(Producto p, PrecioVenta precio) {
         return new ProductoResponse(
                 p.getId(),
                 p.getProveedor().getId(),
@@ -40,6 +46,10 @@ public record ProductoResponse(
                 p.getCategoria() != null ? p.getCategoria().getId() : null,
                 p.getCategoria() != null ? p.getCategoria().getNombre() : null,
                 p.getMargenPorcentaje(),
+                precio.margenPorcentaje(),
+                precio.origenMargen(),
+                precio.precioUnitario(),
+                precio.precioBulto(),
                 p.getEstadoRevision(),
                 p.isActivo());
     }

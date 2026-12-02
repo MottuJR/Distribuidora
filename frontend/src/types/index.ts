@@ -47,6 +47,14 @@ export interface Categoria {
 
 export type EstadoRevision = 'A_REVISAR' | 'REVISADO';
 
+export type OrigenMargen = 'PRODUCTO' | 'CATEGORIA' | 'GENERAL';
+
+export const ETIQUETA_ORIGEN_MARGEN: Record<OrigenMargen, string> = {
+  PRODUCTO: 'propio',
+  CATEGORIA: 'categoría',
+  GENERAL: 'general',
+};
+
 export interface Producto {
   id: number;
   proveedorId: number;
@@ -62,6 +70,10 @@ export interface Producto {
   categoriaId: number | null;
   categoriaNombre: string | null;
   margenPorcentaje: number | null;
+  margenEfectivo: number;
+  origenMargen: OrigenMargen;
+  precioUnitario: number;
+  precioBulto: number;
   estadoRevision: EstadoRevision;
   activo: boolean;
 }
@@ -130,14 +142,19 @@ export interface ItemLista {
   nombre: string;
   presentacion: string | null;
   unidadesPorBulto: number;
-  costoUnitario: number;
-  costoBulto: number;
+  precioUnitario: number;
+  precioBulto: number;
+  // null para el vendedor (no ve costos)
+  costoUnitario: number | null;
+  costoBulto: number | null;
+  margenPorcentaje: number | null;
+  origenMargen: OrigenMargen | null;
   rubro: string | null;
   stockProveedor: boolean;
   categoriaId: number | null;
   categoriaNombre: string | null;
   estadoRevision: EstadoRevision;
-  mejorCostoUnitario: number;
+  mejorCostoUnitario: number | null;
   proveedoresConMismoCodigo: number;
 }
 

@@ -1,8 +1,11 @@
 package com.distribuidora.listas;
 
 import com.distribuidora.catalogo.FilaLista;
+import com.distribuidora.catalogo.PrecioService;
+import com.distribuidora.catalogo.PrecioVenta;
 import com.distribuidora.catalogo.Producto;
 import com.distribuidora.catalogo.ProductoService;
+import com.distribuidora.configuracion.ConfiguracionService;
 import com.distribuidora.core.auditoria.AccionAuditoria;
 import com.distribuidora.core.auditoria.AuditoriaService;
 import com.distribuidora.core.exception.ConflictoException;
@@ -41,10 +44,15 @@ public class ListaService {
     private final ProductoService productoService;
     private final UsuarioRepository usuarioRepository;
     private final AuditoriaService auditoriaService;
+    private final PrecioService precioService;
+    private final ConfiguracionService configuracionService;
 
     public ListaService(ListaProveedorRepository listaRepository, ItemListaRepository itemRepository,
                         LectorListaExcel lector, ProveedorService proveedorService, ProductoService productoService,
-                        UsuarioRepository usuarioRepository, AuditoriaService auditoriaService) {
+                        UsuarioRepository usuarioRepository, AuditoriaService auditoriaService,
+                        PrecioService precioService, ConfiguracionService configuracionService) {
+        this.precioService = precioService;
+        this.configuracionService = configuracionService;
         this.listaRepository = listaRepository;
         this.itemRepository = itemRepository;
         this.lector = lector;
@@ -170,19 +178,24 @@ public class ListaService {
     public List<ItemListaResponse> items(Long listaId) {
         ListaProveedor lista = obtener(listaId);
         Map<String, List<ItemLista>> vigentesPorCodigo = vigentesPorCodigo(itemRepository.findVigentes());
+        BigDecimal margenGeneral = configuracionService.margenGeneral();
         return itemRepository.findByListaId(listaId).stream()
-                .map(i -> response(i, lista.getProveedor(), vigentesPorCodigo))
+                .map(i -> response(i, lista.getProveedor(), vigentesPorCodigo, margenGeneral, true))
                 .sorted(Comparator.comparing(ItemListaResponse::nombre))
                 .toList();
     }
 
-    /** Lo que se le puede vender al cliente esta semana: todas las listas vigentes juntas. */
+    /**
+     * Lo que se le puede vender al cliente esta semana: todas las listas vigentes juntas, con precio
+     * de venta. Con incluirCostos = false (vendedor) no se mandan costos ni márgenes.
+     */
     @Transactional(readOnly = true)
-    public List<ItemListaResponse> catalogoDeLaSemana() {
+    public List<ItemListaResponse> catalogoDeLaSemana(boolean incluirCostos) {
         List<ItemLista> vigentes = itemRepository.findVigentes();
         Map<String, List<ItemLista>> porCodigo = vigentesPorCodigo(vigentes);
+        BigDecimal margenGeneral = configuracionService.margenGeneral();
         return vigentes.stream()
-                .map(i -> response(i, i.getLista().getProveedor(), porCodigo))
+                .map(i -> response(i, i.getLista().getProveedor(), porCodigo, margenGeneral, incluirCostos))
                 .sorted(Comparator.comparing(ItemListaResponse::nombre).thenComparing(ItemListaResponse::proveedorNombre))
                 .toList();
     }
@@ -213,18 +226,26 @@ public class ListaService {
         return vigentes.stream().collect(Collectors.groupingBy(i -> i.getProducto().getCodigoBarras()));
     }
 
-    private static ItemListaResponse response(ItemLista i, Proveedor proveedor, Map<String, List<ItemLista>> vigentesPorCodigo) {
+    private ItemListaResponse response(ItemLista i, Proveedor proveedor, Map<String, List<ItemLista>> vigentesPorCodigo,
+                                       BigDecimal margenGeneral, boolean incluirCostos) {
         Producto p = i.getProducto();
         List<ItemLista> mismos = vigentesPorCodigo.getOrDefault(p.getCodigoBarras(), List.of());
         BigDecimal mejor = mismos.stream().map(ItemLista::getCostoUnitario).min(BigDecimal::compareTo)
                 .orElse(i.getCostoUnitario());
+        PrecioVenta precio = precioService.calcular(p, i.getCostoUnitario(), i.getUnidadesPorBulto(), margenGeneral);
+        BigDecimal costoBulto = i.getCostoUnitario().multiply(BigDecimal.valueOf(i.getUnidadesPorBulto()))
+                .setScale(2, java.math.RoundingMode.HALF_UP);
         return new ItemListaResponse(i.getId(), i.getLista().getId(), p.getId(), proveedor.getId(), proveedor.getNombre(),
-                p.getCodigoBarras(), p.getNombre(), i.getPresentacion(), i.getUnidadesPorBulto(), i.getCostoUnitario(),
-                i.getCostoUnitario().multiply(BigDecimal.valueOf(i.getUnidadesPorBulto())).setScale(2, java.math.RoundingMode.HALF_UP),
+                p.getCodigoBarras(), p.getNombre(), i.getPresentacion(), i.getUnidadesPorBulto(),
+                precio.precioUnitario(), precio.precioBulto(),
+                incluirCostos ? i.getCostoUnitario() : null,
+                incluirCostos ? costoBulto : null,
+                incluirCostos ? precio.margenPorcentaje() : null,
+                incluirCostos ? precio.origenMargen() : null,
                 i.getRubro(), i.isStockProveedor(),
                 p.getCategoria() != null ? p.getCategoria().getId() : null,
                 p.getCategoria() != null ? p.getCategoria().getNombre() : null,
-                p.getEstadoRevision(), mejor, mismos.size());
+                p.getEstadoRevision(), incluirCostos ? mejor : null, mismos.size());
     }
 
     private static FilaPrevia previa(FilaLista fila, Producto p) {

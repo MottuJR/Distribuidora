@@ -5,11 +5,14 @@ import type { ColumnsType } from 'antd/es/table';
 import { AppLayout } from '../layout/AppLayout';
 import { catalogoDeLaSemana } from '../api/listas';
 import { mensajeDeError } from '../api/client';
-import type { ItemLista } from '../types';
+import { ETIQUETA_ORIGEN_MARGEN, type ItemLista } from '../types';
+import { useAuth } from '../auth/AuthContext';
 import { formatearPesos, normalizar } from '../utils/formato';
 
 /** Lo que se puede ofrecer esta semana: todas las listas vigentes juntas. */
 export function SemanaPage() {
+  const { hasRole } = useAuth();
+  const veCostos = hasRole('DUENO', 'DEPOSITO');
   const [items, setItems] = useState<ItemLista[]>([]);
   const [cargando, setCargando] = useState(true);
   const [busqueda, setBusqueda] = useState('');
@@ -60,25 +63,51 @@ export function SemanaPage() {
     { title: 'Categoría', dataIndex: 'categoriaNombre', render: (v) => v ?? '—' },
     { title: 'U. x bulto', dataIndex: 'unidadesPorBulto', align: 'right', width: 90 },
     {
-      title: 'Costo unidad',
-      dataIndex: 'costoUnitario',
+      title: 'Precio unidad',
+      dataIndex: 'precioUnitario',
       align: 'right',
-      render: (c: number, i) => (
-        <Flex vertical align="end">
-          {formatearPesos(c)}
-          {i.proveedoresConMismoCodigo > 1 &&
-            (c <= i.mejorCostoUnitario ? (
-              <Tag color="green" style={{ marginInlineEnd: 0 }}>Más barato</Tag>
-            ) : (
-              <Tooltip title={`Otro proveedor lo tiene a ${formatearPesos(i.mejorCostoUnitario)}`}>
-                <Tag color="orange" style={{ marginInlineEnd: 0 }}>Hay más barato</Tag>
-              </Tooltip>
-            ))}
-        </Flex>
-      ),
+      render: (p: number) => <b>{formatearPesos(p)}</b>,
     },
-    { title: 'Costo bulto', dataIndex: 'costoBulto', align: 'right', render: formatearPesos },
+    { title: 'Precio bulto', dataIndex: 'precioBulto', align: 'right', render: formatearPesos },
   ];
+
+  // Costos y márgenes: solo dueño y depósito (al vendedor el backend no se los manda).
+  if (veCostos) {
+    columnas.push(
+      {
+        title: 'Margen',
+        dataIndex: 'margenPorcentaje',
+        align: 'right',
+        render: (m: number, i) => (
+          <Tooltip title={i.origenMargen ? `Margen ${ETIQUETA_ORIGEN_MARGEN[i.origenMargen]}` : undefined}>
+            {m}% <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {i.origenMargen ? ETIQUETA_ORIGEN_MARGEN[i.origenMargen] : ''}
+            </Typography.Text>
+          </Tooltip>
+        ),
+      },
+      {
+        title: 'Costo unidad',
+        dataIndex: 'costoUnitario',
+        align: 'right',
+        render: (c: number, i) => (
+          <Flex vertical align="end">
+            {formatearPesos(c)}
+            {i.proveedoresConMismoCodigo > 1 &&
+              i.mejorCostoUnitario != null &&
+              (c <= i.mejorCostoUnitario ? (
+                <Tag color="green" style={{ marginInlineEnd: 0 }}>Más barato</Tag>
+              ) : (
+                <Tooltip title={`Otro proveedor lo tiene a ${formatearPesos(i.mejorCostoUnitario)}`}>
+                  <Tag color="orange" style={{ marginInlineEnd: 0 }}>Hay más barato</Tag>
+                </Tooltip>
+              ))}
+          </Flex>
+        ),
+      },
+      { title: 'Costo bulto', dataIndex: 'costoBulto', align: 'right', render: formatearPesos },
+    );
+  }
 
   return (
     <AppLayout>
@@ -86,9 +115,6 @@ export function SemanaPage() {
         title="Lista de la semana"
         extra={<Typography.Text type="secondary">{filtrados.length} productos</Typography.Text>}
       >
-        <Typography.Paragraph type="secondary">
-          Costos de los proveedores. El precio de venta (costo + margen) se agrega en el próximo paso.
-        </Typography.Paragraph>
         <Flex gap={12} wrap style={{ marginBottom: 16 }}>
           <Input allowClear autoFocus prefix={<SearchOutlined />} placeholder="Buscar por nombre o código" style={{ width: 280 }}
             value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />

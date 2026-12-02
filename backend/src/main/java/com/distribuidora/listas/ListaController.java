@@ -7,6 +7,7 @@ import com.distribuidora.listas.dto.ListaResponse;
 import com.distribuidora.listas.dto.ResultadoImportacion;
 import com.distribuidora.listas.dto.VistaPreviaLista;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -59,8 +60,10 @@ public class ListaController {
 
     @GetMapping("/semana")
     @PreAuthorize("hasAnyRole('DUENO', 'DEPOSITO', 'VENDEDOR')")
-    public List<ItemListaResponse> catalogoDeLaSemana() {
-        return listaService.catalogoDeLaSemana();
+    public List<ItemListaResponse> catalogoDeLaSemana(Authentication auth) {
+        boolean veCostos = auth.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_DUENO") || a.getAuthority().equals("ROLE_DEPOSITO"));
+        return listaService.catalogoDeLaSemana(veCostos);
     }
 
     @GetMapping("/productos/{id}/historial-costos")

@@ -3,6 +3,7 @@ package com.distribuidora.catalogo;
 import com.distribuidora.catalogo.dto.ActualizarProductoRequest;
 import com.distribuidora.catalogo.dto.ProductoResponse;
 import com.distribuidora.catalogo.dto.RevisarLoteRequest;
+import com.distribuidora.configuracion.ConfiguracionService;
 import com.distribuidora.core.auditoria.AccionAuditoria;
 import com.distribuidora.core.auditoria.AuditoriaService;
 import com.distribuidora.core.exception.RecursoNoEncontradoException;
@@ -24,9 +25,14 @@ public class ProductoService {
     private final ProductoRepository productoRepository;
     private final CategoriaService categoriaService;
     private final AuditoriaService auditoriaService;
+    private final PrecioService precioService;
+    private final ConfiguracionService configuracionService;
 
     public ProductoService(ProductoRepository productoRepository, CategoriaService categoriaService,
-                           AuditoriaService auditoriaService) {
+                           AuditoriaService auditoriaService, PrecioService precioService,
+                           ConfiguracionService configuracionService) {
+        this.precioService = precioService;
+        this.configuracionService = configuracionService;
         this.productoRepository = productoRepository;
         this.categoriaService = categoriaService;
         this.auditoriaService = auditoriaService;
@@ -35,6 +41,7 @@ public class ProductoService {
     @Transactional(readOnly = true)
     public List<ProductoResponse> buscar(Long proveedorId, Long categoriaId, boolean sinCategoria,
                                          EstadoRevision estado, String rubro, String texto) {
+        java.math.BigDecimal margenGeneral = configuracionService.margenGeneral();
         String filtro = texto == null ? "" : texto.trim().toLowerCase(Locale.ROOT);
         return productoRepository.buscar(proveedorId, categoriaId, sinCategoria, estado).stream()
                 .filter(p -> rubro == null || rubro.isBlank() || rubro.equalsIgnoreCase(p.getRubro()))
@@ -42,8 +49,12 @@ public class ProductoService {
                         || p.getNombre().toLowerCase(Locale.ROOT).contains(filtro)
                         || p.getNombreProveedor().toLowerCase(Locale.ROOT).contains(filtro)
                         || p.getCodigoBarras().contains(filtro))
-                .map(ProductoResponse::from)
+                .map(p -> response(p, margenGeneral))
                 .toList();
+    }
+
+    private ProductoResponse response(Producto p, java.math.BigDecimal margenGeneral) {
+        return ProductoResponse.from(p, precioService.calcular(p, p.getCostoUnitario(), p.getUnidadesPorBulto(), margenGeneral));
     }
 
     @Transactional(readOnly = true)
@@ -107,7 +118,7 @@ public class ProductoService {
         producto.setMargenPorcentaje(request.margenPorcentaje());
         producto.setEstadoRevision(request.revisado() ? EstadoRevision.REVISADO : EstadoRevision.A_REVISAR);
         auditoriaService.registrar(emailUsuario, "Producto", id, AccionAuditoria.ACTUALIZAR, detalle.toString());
-        return ProductoResponse.from(producto);
+        return response(producto, configuracionService.margenGeneral());
     }
 
     /** Usa el nombre que mandó el proveedor en la última lista como nuestro nombre. */
@@ -118,7 +129,7 @@ public class ProductoService {
         producto.setNombre(producto.getNombreProveedor());
         auditoriaService.registrar(emailUsuario, "Producto", id, AccionAuditoria.ACTUALIZAR,
                 "Nombre \"" + anterior + "\" → \"" + producto.getNombre() + "\" (nombre del proveedor)");
-        return ProductoResponse.from(producto);
+        return response(producto, configuracionService.margenGeneral());
     }
 
     @Transactional

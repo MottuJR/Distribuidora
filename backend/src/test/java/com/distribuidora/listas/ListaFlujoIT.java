@@ -133,6 +133,34 @@ class ListaFlujoIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void elPrecioDeVentaUsaElMargenDelProductoDeLaCategoriaODelGeneral() throws Exception {
+        long proveedorId = crearProveedor("Precios " + sufijo);
+        confirmar(proveedorId, ExcelDePrueba.lista(
+                new Object[]{"G" + sufijo, "SIN NADA", "1 u", 10, 100},
+                new Object[]{"H" + sufijo, "CON CATEGORIA", "1 u", 10, 100},
+                new Object[]{"I" + sufijo, "CON MARGEN PROPIO", "1 u", 10, 100}));
+        long categoriaId = json(mockMvc.perform(autenticado(post("/api/categorias")).contentType("application/json")
+                        .content("{\"nombre\":\"Cat " + sufijo + "\",\"margenPorcentaje\":20}"))
+                .andExpect(status().isCreated())).get("id").asLong();
+        editar(buscarEnSemana("H" + sufijo).get("productoId").asLong(), "CON CATEGORIA", categoriaId, null);
+        editar(buscarEnSemana("I" + sufijo).get("productoId").asLong(), "CON MARGEN PROPIO", categoriaId, "12.5");
+
+        mockMvc.perform(autenticado(put("/api/configuracion")).contentType("application/json")
+                .content("{\"margenGeneral\":30}")).andExpect(status().isOk());
+        try {
+            JsonNode general = buscarEnSemana("G" + sufijo);
+            assertThat(general.get("origenMargen").asText()).isEqualTo("GENERAL");
+            assertThat(general.get("precioUnitario").decimalValue()).isEqualByComparingTo("130");
+            assertThat(general.get("precioBulto").decimalValue()).isEqualByComparingTo("1300");
+            assertThat(buscarEnSemana("H" + sufijo).get("precioUnitario").decimalValue()).isEqualByComparingTo("120");
+            assertThat(buscarEnSemana("I" + sufijo).get("precioUnitario").decimalValue()).isEqualByComparingTo("112.50");
+        } finally {
+            mockMvc.perform(autenticado(put("/api/configuracion")).contentType("application/json")
+                    .content("{\"margenGeneral\":0}")).andExpect(status().isOk());
+        }
+    }
+
+    @Test
     void unVendedorNoPuedeImportarListas() throws Exception {
         mockMvc.perform(autenticado(post("/api/usuarios")).contentType("application/json")
                         .content("{\"nombre\":\"V\",\"email\":\"v-%s@distribuidora.local\",\"password\":\"clave1234\",\"rol\":\"VENDEDOR\"}"
@@ -146,7 +174,22 @@ class ListaFlujoIT extends AbstractIntegrationTest {
         mockMvc.perform(multipart("/api/listas").file(archivo(ExcelDePrueba.lista(new Object[]{"1", "X", "", 1, 1})))
                         .param("proveedorId", "1").header("Authorization", "Bearer " + tokenVendedor))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(get("/api/semana").header("Authorization", "Bearer " + tokenVendedor))
+        String semanaVendedor = mockMvc.perform(get("/api/semana").header("Authorization", "Bearer " + tokenVendedor))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        for (JsonNode item : mapper.readTree(semanaVendedor)) {
+            assertThat(item.get("precioUnitario").isNull()).isFalse();
+            assertThat(item.get("costoUnitario").isNull()).as("el vendedor no ve costos").isTrue();
+            assertThat(item.get("margenPorcentaje").isNull()).isTrue();
+        }
+        mockMvc.perform(put("/api/configuracion").header("Authorization", "Bearer " + tokenVendedor)
+                        .contentType("application/json").content("{\"margenGeneral\":50}"))
+                .andExpect(status().isForbidden());
+    }
+
+    private void editar(long productoId, String nombre, Long categoriaId, String margen) throws Exception {
+        mockMvc.perform(autenticado(put("/api/productos/" + productoId)).contentType("application/json")
+                        .content("{\"nombre\":\"%s\",\"unidadesPorBulto\":10,\"categoriaId\":%s,\"margenPorcentaje\":%s,\"revisado\":true}"
+                                .formatted(nombre, categoriaId, margen)))
                 .andExpect(status().isOk());
     }
 

@@ -14,7 +14,9 @@ import {
 import { listarProveedores } from '../api/proveedores';
 import { listarCategorias } from '../api/categorias';
 import { mensajeDeError } from '../api/client';
-import type { Categoria, EstadoRevision, HistorialCosto, Producto, Proveedor } from '../types';
+import {
+  ETIQUETA_ORIGEN_MARGEN, type Categoria, type EstadoRevision, type HistorialCosto, type Producto, type Proveedor,
+} from '../types';
 import { formatearFecha, formatearPesos, normalizar } from '../utils/formato';
 
 type FiltroEstado = 'TODOS' | EstadoRevision;
@@ -160,6 +162,21 @@ export function ProductosPage() {
     { title: 'Código', dataIndex: 'codigoBarras', width: 140 },
     { title: 'Presentación', dataIndex: 'presentacion', render: (v) => v ?? '—' },
     { title: 'U. x bulto', dataIndex: 'unidadesPorBulto', width: 90, align: 'right' },
+    {
+      title: 'Precio venta',
+      dataIndex: 'precioUnitario',
+      align: 'right',
+      render: (precio: number, p) => (
+        <>
+          <b>{formatearPesos(precio)}</b>
+          <div>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {p.margenEfectivo}% {ETIQUETA_ORIGEN_MARGEN[p.origenMargen]}
+            </Typography.Text>
+          </div>
+        </>
+      ),
+    },
     {
       title: 'Último costo',
       dataIndex: 'costoUnitario',

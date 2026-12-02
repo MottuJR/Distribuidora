@@ -1,12 +1,15 @@
 package com.distribuidora.listas.dto;
 
 import com.distribuidora.catalogo.EstadoRevision;
+import com.distribuidora.catalogo.OrigenMargen;
 
 import java.math.BigDecimal;
 
 /**
- * Un producto ofrecido en una lista. mejorCostoUnitario/proveedoresConMismoCodigo comparan contra
- * las otras listas vigentes que traen el mismo código de barras.
+ * Un producto ofrecido en una lista, con su precio de venta.
+ *
+ * <p>Los campos de costo (costoUnitario, costoBulto, mejorCostoUnitario, margen) vienen en null
+ * para el vendedor: solo ve el precio de venta.
  */
 public record ItemListaResponse(
         Long itemId,
@@ -18,8 +21,12 @@ public record ItemListaResponse(
         String nombre,
         String presentacion,
         int unidadesPorBulto,
+        BigDecimal precioUnitario,
+        BigDecimal precioBulto,
         BigDecimal costoUnitario,
         BigDecimal costoBulto,
+        BigDecimal margenPorcentaje,
+        OrigenMargen origenMargen,
         String rubro,
         boolean stockProveedor,
         Long categoriaId,
