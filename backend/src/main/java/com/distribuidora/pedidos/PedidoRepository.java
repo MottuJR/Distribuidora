@@ -1,0 +1,30 @@
+package com.distribuidora.pedidos;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+public interface PedidoRepository extends JpaRepository<Pedido, Long> {
+
+    @Query("""
+            select p from Pedido p join fetch p.cliente join fetch p.vendedor
+            where (:clienteId is null or p.cliente.id = :clienteId)
+              and (:vendedorId is null or p.vendedor.id = :vendedorId)
+              and (:estado is null or p.estado = :estado)
+              and p.fecha >= :desde and p.fecha < :hasta
+            order by p.fecha desc
+            """)
+    List<Pedido> buscar(@Param("clienteId") Long clienteId, @Param("vendedorId") Long vendedorId,
+                        @Param("estado") EstadoPedido estado, @Param("desde") Instant desde,
+                        @Param("hasta") Instant hasta);
+
+    @Query("select p from Pedido p join fetch p.cliente join fetch p.vendedor left join fetch p.items where p.id = :id")
+    Optional<Pedido> findConItems(@Param("id") Long id);
+
+    @Query("select p.id, count(i) from Pedido p join p.items i where p.id in :ids group by p.id")
+    List<Object[]> contarItems(@Param("ids") List<Long> ids);
+}

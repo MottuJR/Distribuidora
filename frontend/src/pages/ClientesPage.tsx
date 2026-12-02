@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, Card, Flex, Form, Input, Modal, Switch, Table, Tag, Typography, message } from 'antd';
-import { EditOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { Button, Card, Drawer, Flex, Form, Input, Modal, Space, Switch, Table, Tag, Tooltip, Typography, message } from 'antd';
+import { EditOutlined, HistoryOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { useNavigate } from 'react-router-dom';
+import { buscarPedidos } from '../api/pedidos';
+import { formatearFecha, formatearPesos } from '../utils/formato';
 import type { ColumnsType } from 'antd/es/table';
 import { AppLayout } from '../layout/AppLayout';
 import { actualizarCliente, crearCliente, listarClientes, type ClientePayload } from '../api/clientes';
 import { mensajeDeError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import type { Cliente } from '../types';
+import { ESTADOS_PEDIDO, type Cliente, type EstadoPedido, type Pedido } from '../types';
 import { normalizar } from '../utils/formato';
 
 export function ClientesPage() {
@@ -19,6 +22,17 @@ export function ClientesPage() {
   const [modalAbierto, setModalAbierto] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [form] = Form.useForm<ClientePayload>();
+  const navigate = useNavigate();
+  const [historialDe, setHistorialDe] = useState<Cliente | null>(null);
+  const [historial, setHistorial] = useState<Pedido[] | null>(null);
+
+  function verHistorial(cliente: Cliente) {
+    setHistorialDe(cliente);
+    setHistorial(null);
+    buscarPedidos({ clienteId: cliente.id })
+      .then(setHistorial)
+      .catch((err) => message.error(mensajeDeError(err, 'No se pudo cargar el historial')));
+  }
 
   const cargar = useCallback(() => {
     listarClientes()
@@ -77,8 +91,15 @@ export function ClientesPage() {
       render: (activo: boolean) => <Tag color={activo ? 'green' : 'default'}>{activo ? 'Activo' : 'Inactivo'}</Tag>,
     },
     {
-      width: 60,
-      render: (_, c) => puedeEditar && <Button type="text" icon={<EditOutlined />} onClick={() => abrir(c)} />,
+      width: 100,
+      render: (_, c) => (
+        <Space size={0}>
+          <Tooltip title="Historial de pedidos">
+            <Button type="text" icon={<HistoryOutlined />} onClick={() => verHistorial(c)} />
+          </Tooltip>
+          {puedeEditar && <Button type="text" icon={<EditOutlined />} onClick={() => abrir(c)} />}
+        </Space>
+      ),
     },
   ];
 
@@ -101,6 +122,24 @@ export function ClientesPage() {
         <Table columns={columnas} dataSource={filtrados} rowKey="id" loading={cargando}
           pagination={{ pageSize: 50 }} />
       </Card>
+
+      <Drawer size={720} open={historialDe != null} onClose={() => setHistorialDe(null)}
+        title={historialDe && `Pedidos de ${historialDe.nombre}`}>
+        <Table size="small" rowKey="id" loading={historial == null} dataSource={historial ?? []}
+          pagination={{ pageSize: 20 }}
+          onRow={(p) => ({ onClick: () => navigate(`/pedidos/${p.id}`), style: { cursor: 'pointer' } })}
+          columns={[
+            { title: 'N°', dataIndex: 'id', width: 70 },
+            { title: 'Fecha', dataIndex: 'fecha', render: formatearFecha },
+            { title: 'Vendedor', dataIndex: 'vendedorNombre' },
+            { title: 'Total', dataIndex: 'total', align: 'right', render: formatearPesos },
+            {
+              title: 'Estado',
+              dataIndex: 'estado',
+              render: (e: EstadoPedido) => <Tag color={ESTADOS_PEDIDO[e].color}>{ESTADOS_PEDIDO[e].label}</Tag>,
+            },
+          ]} />
+      </Drawer>
 
       <Modal title={editando ? 'Editar cliente' : 'Nuevo cliente'} open={modalAbierto}
         onCancel={() => setModalAbierto(false)} onOk={guardar} confirmLoading={guardando}>

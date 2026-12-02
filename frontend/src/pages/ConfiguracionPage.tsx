@@ -40,7 +40,7 @@ export function ConfiguracionPage() {
             label="Margen general (%)"
             rules={[{ required: true, message: 'Ingresá el margen' }]}
           >
-            <InputNumber min={0} max={1000} step={1} style={{ width: 160 }} addonAfter="%" />
+            <InputNumber min={0} max={1000} step={1} style={{ width: 160 }} />
           </Form.Item>
           <Button type="primary" htmlType="submit" loading={guardando}>
             Guardar

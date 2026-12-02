@@ -1,0 +1,179 @@
+package com.distribuidora.pedidos;
+
+import com.distribuidora.AbstractIntegrationTest;
+import com.distribuidora.listas.ExcelDePrueba;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** Tomar, editar, entregar y cancelar pedidos sobre la lista de la semana, contra Postgres real. */
+class PedidoIT extends AbstractIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    private final ObjectMapper mapper = new ObjectMapper();
+    private final String sufijo = UUID.randomUUID().toString().substring(0, 6);
+
+    private String admin;
+    private long proveedorId;
+    private long clienteId;
+    private long yerbaItem;   // costo 1000, bulto de 10
+    private long aceiteItem;  // costo 2000, bulto de 12
+
+    @BeforeEach
+    void preparar() throws Exception {
+        admin = login("admin@distribuidora.local", "changeme123");
+        proveedorId = json(mockMvc.perform(post("/api/proveedores").header("Authorization", admin)
+                .contentType("application/json").content("{\"nombre\":\"Prov " + sufijo + "\"}"))).get("id").asLong();
+        importar(ExcelDePrueba.lista(
+                new Object[]{"Y" + sufijo, "YERBA", "1 kg", 10, 1000},
+                new Object[]{"A" + sufijo, "ACEITE", "900 cc", 12, 2000}));
+        for (JsonNode item : json(mockMvc.perform(get("/api/semana").header("Authorization", admin)))) {
+            if (item.get("codigoBarras").asText().equals("Y" + sufijo)) yerbaItem = item.get("itemId").asLong();
+            if (item.get("codigoBarras").asText().equals("A" + sufijo)) aceiteItem = item.get("itemId").asLong();
+        }
+        clienteId = json(mockMvc.perform(post("/api/clientes").header("Authorization", admin)
+                .contentType("application/json").content("{\"nombre\":\"Cliente " + sufijo + "\"}"))).get("id").asLong();
+    }
+
+    @Test
+    void tomarUnPedidoEnBultosYUnidadesCongelaElPrecio() throws Exception {
+        // margen general 0 (default en los tests): precio de venta = costo
+        JsonNode pedido = crear(admin, "{\"itemListaId\":%d,\"bultos\":1,\"unidades\":5},{\"itemListaId\":%d,\"bultos\":0,\"unidades\":3}"
+                .formatted(yerbaItem, aceiteItem));
+
+        assertThat(pedido.get("estado").asText()).isEqualTo("PENDIENTE");
+        assertThat(pedido.get("total").decimalValue()).isEqualByComparingTo("21000"); // 15 * 1000 + 3 * 2000
+        JsonNode yerba = linea(pedido, yerbaItem);
+        assertThat(yerba.get("cantidadTotal").asInt()).isEqualTo(15);
+        assertThat(yerba.get("precioUnitario").decimalValue()).isEqualByComparingTo("1000");
+
+        // Sube el margen: el pedido ya tomado no cambia de precio, aunque se edite la cantidad.
+        mockMvc.perform(put("/api/configuracion").header("Authorization", admin).contentType("application/json")
+                .content("{\"margenGeneral\":50}")).andExpect(status().isOk());
+        try {
+            JsonNode editado = json(mockMvc.perform(put("/api/pedidos/" + pedido.get("id").asLong())
+                    .header("Authorization", admin).contentType("application/json")
+                    .content(body(clienteId, "{\"itemListaId\":%d,\"bultos\":2,\"unidades\":0}".formatted(yerbaItem))))
+                    .andExpect(status().isOk()));
+            assertThat(editado.get("items")).hasSize(1);
+            assertThat(editado.get("total").decimalValue()).isEqualByComparingTo("20000");
+        } finally {
+            mockMvc.perform(put("/api/configuracion").header("Authorization", admin).contentType("application/json")
+                    .content("{\"margenGeneral\":0}")).andExpect(status().isOk());
+        }
+    }
+
+    @Test
+    void conLaListaRetiradaSePuedeAjustarLoTomadoPeroNoAgregarProductosDeEsaLista() throws Exception {
+        JsonNode pedido = crear(admin, "{\"itemListaId\":%d,\"bultos\":1,\"unidades\":0}".formatted(yerbaItem));
+        // Se retira la lista de este proveedor (pasó la semana).
+        for (JsonNode l : json(mockMvc.perform(get("/api/listas").header("Authorization", admin)))) {
+            if (l.get("proveedorId").asLong() == proveedorId && l.get("estado").asText().equals("VIGENTE")) {
+                mockMvc.perform(post("/api/listas/" + l.get("id").asLong() + "/retirar").header("Authorization", admin))
+                        .andExpect(status().isOk());
+            }
+        }
+
+        // Faltante: el proveedor entregó menos -> se baja la cantidad del pedido.
+        mockMvc.perform(put("/api/pedidos/" + pedido.get("id").asLong()).header("Authorization", admin)
+                        .contentType("application/json")
+                        .content(body(clienteId, "{\"itemListaId\":%d,\"bultos\":0,\"unidades\":4}".formatted(yerbaItem))))
+                .andExpect(status().isOk());
+        // Pero no se puede sumar un producto de una lista que ya no se ofrece.
+        mockMvc.perform(put("/api/pedidos/" + pedido.get("id").asLong()).header("Authorization", admin)
+                        .contentType("application/json")
+                        .content(body(clienteId, "{\"itemListaId\":%d,\"bultos\":0,\"unidades\":4},{\"itemListaId\":%d,\"bultos\":1,\"unidades\":0}"
+                                .formatted(yerbaItem, aceiteItem))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void validaCantidadesYProductosRepetidos() throws Exception {
+        mockMvc.perform(post("/api/pedidos").header("Authorization", admin).contentType("application/json")
+                        .content(body(clienteId, "{\"itemListaId\":%d,\"bultos\":0,\"unidades\":0}".formatted(yerbaItem))))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/pedidos").header("Authorization", admin).contentType("application/json")
+                        .content(body(clienteId, "{\"itemListaId\":%d,\"bultos\":1,\"unidades\":0},{\"itemListaId\":%d,\"bultos\":0,\"unidades\":2}"
+                                .formatted(yerbaItem, yerbaItem))))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/pedidos").header("Authorization", admin).contentType("application/json")
+                        .content(body(clienteId, "")))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void cadaVendedorVeSoloSusPedidosYUnPedidoEntregadoNoSeEdita() throws Exception {
+        String v1 = crearUsuario("v1", "VENDEDOR");
+        String v2 = crearUsuario("v2", "VENDEDOR");
+        JsonNode pedido = crear(v1, "{\"itemListaId\":%d,\"bultos\":1,\"unidades\":0}".formatted(aceiteItem));
+        long id = pedido.get("id").asLong();
+
+        assertThat(json(mockMvc.perform(get("/api/pedidos").header("Authorization", v2))).findValues("id")
+                .stream().map(JsonNode::asLong)).doesNotContain(id);
+        mockMvc.perform(get("/api/pedidos/" + id).header("Authorization", v2)).andExpect(status().isForbidden());
+        assertThat(json(mockMvc.perform(get("/api/pedidos?clienteId=" + clienteId).header("Authorization", admin))))
+                .hasSize(1);
+
+        mockMvc.perform(post("/api/pedidos/" + id + "/entregar").header("Authorization", v1)).andExpect(status().isOk());
+        mockMvc.perform(put("/api/pedidos/" + id).header("Authorization", v1).contentType("application/json")
+                        .content(body(clienteId, "{\"itemListaId\":%d,\"bultos\":2,\"unidades\":0}".formatted(aceiteItem))))
+                .andExpect(status().isConflict());
+        mockMvc.perform(post("/api/pedidos/" + id + "/cancelar").header("Authorization", v1)).andExpect(status().isConflict());
+    }
+
+    private JsonNode crear(String token, String items) throws Exception {
+        return json(mockMvc.perform(post("/api/pedidos").header("Authorization", token).contentType("application/json")
+                .content(body(clienteId, items))).andExpect(status().isCreated()));
+    }
+
+    private static String body(long clienteId, String items) {
+        return "{\"clienteId\":%d,\"items\":[%s]}".formatted(clienteId, items);
+    }
+
+    private static JsonNode linea(JsonNode pedido, long itemListaId) {
+        for (JsonNode i : pedido.get("items")) {
+            if (i.get("itemListaId").asLong() == itemListaId) return i;
+        }
+        throw new AssertionError("No está la línea " + itemListaId);
+    }
+
+    private void importar(byte[] excel) throws Exception {
+        mockMvc.perform(multipart("/api/listas").file(new MockMultipartFile("archivo", "l.xlsx", null, excel))
+                .param("proveedorId", String.valueOf(proveedorId)).header("Authorization", admin))
+                .andExpect(status().isOk());
+    }
+
+    private String crearUsuario(String prefijo, String rol) throws Exception {
+        String email = prefijo + "-" + sufijo + "@distribuidora.local";
+        mockMvc.perform(post("/api/usuarios").header("Authorization", admin).contentType("application/json")
+                        .content("{\"nombre\":\"%s\",\"email\":\"%s\",\"password\":\"clave1234\",\"rol\":\"%s\"}"
+                                .formatted(prefijo, email, rol)))
+                .andExpect(status().isCreated());
+        return login(email, "clave1234");
+    }
+
+    private String login(String email, String password) throws Exception {
+        return "Bearer " + json(mockMvc.perform(post("/api/auth/login").contentType("application/json")
+                .content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password)))).get("token").asText();
+    }
+
+    private JsonNode json(ResultActions acciones) throws Exception {
+        return mapper.readTree(acciones.andReturn().getResponse().getContentAsString());
+    }
+}

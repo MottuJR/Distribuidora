@@ -177,3 +177,42 @@ export interface Cliente {
   notas: string | null;
   activo: boolean;
 }
+
+export type EstadoPedido = 'PENDIENTE' | 'ENTREGADO' | 'CANCELADO';
+
+export const ESTADOS_PEDIDO: Record<EstadoPedido, { label: string; color: string }> = {
+  PENDIENTE: { label: 'Pendiente', color: 'blue' },
+  ENTREGADO: { label: 'Entregado', color: 'green' },
+  CANCELADO: { label: 'Cancelado', color: 'default' },
+};
+
+export interface ItemPedido {
+  id: number;
+  itemListaId: number;
+  productoId: number;
+  codigoBarras: string;
+  proveedorNombre: string;
+  descripcion: string;
+  presentacion: string | null;
+  unidadesPorBulto: number;
+  bultos: number;
+  unidades: number;
+  cantidadTotal: number;
+  precioUnitario: number;
+  subtotal: number;
+}
+
+export interface Pedido {
+  id: number;
+  clienteId: number;
+  clienteNombre: string;
+  vendedorId: number;
+  vendedorNombre: string;
+  estado: EstadoPedido;
+  fecha: string;
+  fechaEntrega: string | null;
+  observaciones: string | null;
+  total: number;
+  cantidadItems: number;
+  items: ItemPedido[];
+}

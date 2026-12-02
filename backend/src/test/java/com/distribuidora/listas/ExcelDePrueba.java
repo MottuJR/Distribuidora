@@ -8,13 +8,13 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 
 /** Arma en memoria un .xlsx con el mismo formato que la lista de ejemplo del mayorista. */
-final class ExcelDePrueba {
+public final class ExcelDePrueba {
 
     private ExcelDePrueba() {
     }
 
     /** Cada fila: código, descripción, presentación, unidades por bulto, precio (Object: número o texto). */
-    static byte[] lista(Object[]... filas) throws IOException {
+    public static byte[] lista(Object[]... filas) throws IOException {
         try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet hoja = wb.createSheet("Lista");
             hoja.createRow(0).createCell(0).setCellValue("LISTA ALMACEN");

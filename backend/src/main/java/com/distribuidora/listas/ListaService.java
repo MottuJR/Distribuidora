@@ -200,6 +200,21 @@ public class ListaService {
                 .toList();
     }
 
+    /**
+     * Para el módulo de pedidos: los ítems pedidos con su precio de venta actual. No valida que
+     * la lista esté vigente (eso lo decide quien llama con {@link Oferta#vigente()}).
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, Oferta> ofertas(java.util.Collection<Long> itemListaIds) {
+        BigDecimal margenGeneral = configuracionService.margenGeneral();
+        Map<Long, Oferta> ofertas = new HashMap<>();
+        for (ItemLista item : itemRepository.findConListaYProducto(itemListaIds)) {
+            ofertas.put(item.getId(), new Oferta(item, precioService.calcular(item.getProducto(),
+                    item.getCostoUnitario(), item.getUnidadesPorBulto(), margenGeneral)));
+        }
+        return ofertas;
+    }
+
     @Transactional(readOnly = true)
     public List<HistorialCostoResponse> historialDeProducto(Long productoId) {
         return itemRepository.findHistorialDeProducto(productoId).stream()

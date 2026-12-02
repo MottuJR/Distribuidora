@@ -13,10 +13,14 @@ import { ProveedoresPage } from './pages/ProveedoresPage';
 import { AuditoriaPage } from './pages/AuditoriaPage';
 import { ConfiguracionPage } from './pages/ConfiguracionPage';
 import { ClientesPage } from './pages/ClientesPage';
+import { PedidosPage } from './pages/PedidosPage';
+import { PedidoFormPage } from './pages/PedidoFormPage';
+import { RemitoPage } from './pages/RemitoPage';
 import { UsuariosPage } from './pages/UsuariosPage';
 
-function protegida(path: string, element: ReactNode) {
-  const roles = NAV_ITEMS.find((item) => item.key === path)?.roles;
+// seccion: la entrada de NAV_ITEMS de la que toma los roles (por defecto, la misma ruta).
+function protegida(path: string, element: ReactNode, seccion = path) {
+  const roles = NAV_ITEMS.find((item) => item.key === seccion)?.roles;
   return <ProtectedRoute roles={roles}>{element}</ProtectedRoute>;
 }
 
@@ -34,6 +38,9 @@ export default function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/inicio" element={protegida('/inicio', <InicioPage />)} />
           <Route path="/semana" element={protegida('/semana', <SemanaPage />)} />
+          <Route path="/pedidos" element={protegida('/pedidos', <PedidosPage />)} />
+          <Route path="/pedidos/:id" element={protegida('/pedidos/:id', <PedidoFormPage />, '/pedidos')} />
+          <Route path="/pedidos/:id/remito" element={protegida('/pedidos/:id/remito', <RemitoPage />, '/pedidos')} />
           <Route path="/clientes" element={protegida('/clientes', <ClientesPage />)} />
           <Route path="/listas" element={protegida('/listas', <ListasPage />)} />
           <Route path="/productos" element={protegida('/productos', <ProductosPage />)} />

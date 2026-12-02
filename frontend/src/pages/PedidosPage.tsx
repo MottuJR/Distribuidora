@@ -1,0 +1,123 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Button, Card, DatePicker, Flex, Popconfirm, Select, Space, Table, Tag, Tooltip, Typography, message } from 'antd';
+import { CheckOutlined, CloseOutlined, EditOutlined, EyeOutlined, FileTextOutlined, PlusOutlined } from '@ant-design/icons';
+import type { ColumnsType } from 'antd/es/table';
+import dayjs, { type Dayjs } from 'dayjs';
+import { Link, useNavigate } from 'react-router-dom';
+import { AppLayout } from '../layout/AppLayout';
+import { buscarPedidos, cancelarPedido, entregarPedido } from '../api/pedidos';
+import { listarClientes } from '../api/clientes';
+import { mensajeDeError } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
+import { ESTADOS_PEDIDO, type Cliente, type EstadoPedido, type Pedido } from '../types';
+import { formatearFecha, formatearPesos } from '../utils/formato';
+
+export function PedidosPage() {
+  const navigate = useNavigate();
+  const { hasRole } = useAuth();
+  const puedeTomar = hasRole('DUENO', 'VENDEDOR');
+  const [pedidos, setPedidos] = useState<Pedido[]>([]);
+  const [clientes, setClientes] = useState<Cliente[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [estado, setEstado] = useState<EstadoPedido | undefined>('PENDIENTE');
+  const [clienteId, setClienteId] = useState<number>();
+  const [rango, setRango] = useState<[Dayjs, Dayjs] | null>([dayjs().subtract(30, 'day'), dayjs()]);
+
+  const cargar = useCallback(() => {
+    setCargando(true);
+    buscarPedidos({
+      estado,
+      clienteId,
+      desde: rango?.[0].format('YYYY-MM-DD'),
+      hasta: rango?.[1].format('YYYY-MM-DD'),
+    })
+      .then(setPedidos)
+      .catch((err) => message.error(mensajeDeError(err, 'No se pudieron cargar los pedidos')))
+      .finally(() => setCargando(false));
+  }, [estado, clienteId, rango]);
+
+  useEffect(cargar, [cargar]);
+  useEffect(() => {
+    listarClientes().then(setClientes).catch(() => undefined);
+  }, []);
+
+  async function accion(fn: (id: number) => Promise<Pedido>, id: number, ok: string) {
+    try {
+      await fn(id);
+      message.success(ok);
+      cargar();
+    } catch (err) {
+      message.error(mensajeDeError(err, 'No se pudo actualizar el pedido'));
+    }
+  }
+
+  const total = pedidos.filter((p) => p.estado !== 'CANCELADO').reduce((s, p) => s + p.total, 0);
+
+  const columnas: ColumnsType<Pedido> = [
+    { title: 'N°', dataIndex: 'id', width: 70 },
+    { title: 'Fecha', dataIndex: 'fecha', render: formatearFecha },
+    { title: 'Cliente', dataIndex: 'clienteNombre' },
+    { title: 'Vendedor', dataIndex: 'vendedorNombre' },
+    { title: 'Productos', dataIndex: 'cantidadItems', align: 'right' },
+    { title: 'Total', dataIndex: 'total', align: 'right', render: (t: number) => <b>{formatearPesos(t)}</b> },
+    {
+      title: 'Estado',
+      dataIndex: 'estado',
+      render: (e: EstadoPedido) => <Tag color={ESTADOS_PEDIDO[e].color}>{ESTADOS_PEDIDO[e].label}</Tag>,
+    },
+    {
+      width: 170,
+      render: (_, p) => (
+        <Space size={0}>
+          <Tooltip title={p.estado === 'PENDIENTE' && puedeTomar ? 'Editar' : 'Ver'}>
+            <Button type="text" icon={p.estado === 'PENDIENTE' && puedeTomar ? <EditOutlined /> : <EyeOutlined />}
+              onClick={() => navigate(`/pedidos/${p.id}`)} />
+          </Tooltip>
+          <Tooltip title="Remito">
+            <Button type="text" icon={<FileTextOutlined />} onClick={() => window.open(`/pedidos/${p.id}/remito`, '_blank')} />
+          </Tooltip>
+          {p.estado === 'PENDIENTE' && puedeTomar && (
+            <>
+              <Popconfirm title="¿Marcar como entregado?" okText="Entregado" cancelText="Volver"
+                onConfirm={() => accion(entregarPedido, p.id, 'Pedido entregado')}>
+                <Tooltip title="Entregado"><Button type="text" icon={<CheckOutlined />} /></Tooltip>
+              </Popconfirm>
+              <Popconfirm title="¿Cancelar el pedido?" okText="Cancelar pedido" cancelText="Volver" okButtonProps={{ danger: true }}
+                onConfirm={() => accion(cancelarPedido, p.id, 'Pedido cancelado')}>
+                <Tooltip title="Cancelar"><Button type="text" danger icon={<CloseOutlined />} /></Tooltip>
+              </Popconfirm>
+            </>
+          )}
+        </Space>
+      ),
+    },
+  ];
+
+  return (
+    <AppLayout>
+      <Card
+        title="Pedidos"
+        extra={
+          puedeTomar && (
+            <Link to="/pedidos/nuevo">
+              <Button type="primary" icon={<PlusOutlined />}>Nuevo pedido</Button>
+            </Link>
+          )
+        }
+      >
+        <Flex gap={12} wrap align="center" style={{ marginBottom: 16 }}>
+          <Select allowClear placeholder="Estado" style={{ width: 160 }} value={estado} onChange={setEstado}
+            options={Object.entries(ESTADOS_PEDIDO).map(([value, e]) => ({ value, label: e.label }))} />
+          <Select allowClear showSearch optionFilterProp="label" placeholder="Cliente" style={{ width: 240 }}
+            value={clienteId} onChange={setClienteId} options={clientes.map((c) => ({ value: c.id, label: c.nombre }))} />
+          <DatePicker.RangePicker value={rango} format="DD/MM/YYYY"
+            onChange={(v) => setRango(v && v[0] && v[1] ? [v[0], v[1]] : null)} />
+          <Typography.Text type="secondary">
+            {pedidos.length} pedidos · {formatearPesos(total)}
+          </Typography.Text>
+        </Flex>
+        <Table columns={columnas} dataSource={pedidos} rowKey="id" loading={cargando} pagination={{ pageSize: 50 }} />
+      </Card>
+    </AppLayout>
+  );
+}

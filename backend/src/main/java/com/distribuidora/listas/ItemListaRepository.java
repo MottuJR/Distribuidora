@@ -18,6 +18,14 @@ public interface ItemListaRepository extends JpaRepository<ItemLista, Long> {
             """)
     List<ItemLista> findVigentes();
 
+    @Query("""
+            select i from ItemLista i
+            join fetch i.lista l join fetch l.proveedor
+            join fetch i.producto p left join fetch p.categoria
+            where i.id in :ids
+            """)
+    List<ItemLista> findConListaYProducto(java.util.Collection<Long> ids);
+
     @Query("select i from ItemLista i join fetch i.lista l where i.producto.id = :productoId order by l.fechaCarga desc")
     List<ItemLista> findHistorialDeProducto(Long productoId);
 

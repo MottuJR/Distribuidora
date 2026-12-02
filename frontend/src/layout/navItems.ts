@@ -12,6 +12,7 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { key: '/inicio', label: 'Inicio', roles: ['DUENO', 'DEPOSITO', 'VENDEDOR', 'CLIENTE'] },
   { key: '/semana', label: 'Lista de la semana', roles: ['DUENO', 'DEPOSITO', 'VENDEDOR'] },
+  { key: '/pedidos', label: 'Pedidos', roles: ['DUENO', 'DEPOSITO', 'VENDEDOR'] },
   { key: '/clientes', label: 'Clientes', roles: ['DUENO', 'DEPOSITO', 'VENDEDOR'] },
   { key: '/listas', label: 'Listas de proveedores', roles: ['DUENO', 'DEPOSITO'] },
   { key: '/productos', label: 'Productos', roles: ['DUENO', 'DEPOSITO'] },
