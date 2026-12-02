@@ -137,8 +137,8 @@ export function StockPage() {
     ...(esDueno ? [
       { title: 'Costo unidad', dataIndex: 'costoUnitario', align: 'right' as const, render: (c: number) => formatearPesos(c) },
       { title: 'Valor a costo', dataIndex: 'valorCosto', align: 'right' as const, render: (c: number) => formatearPesos(c) },
+      { title: 'Precio venta unidad', dataIndex: 'precioUnitario', align: 'right' as const, render: formatearPesos },
     ] : []),
-    { title: 'Precio venta unidad', dataIndex: 'precioUnitario', align: 'right', render: formatearPesos },
     { title: 'Último movimiento', dataIndex: 'actualizado', render: formatearFecha },
     {
       width: 130,
@@ -176,7 +176,7 @@ export function StockPage() {
       render: (_, m) => (
         <>
           {m.pedidoId ? <Link to={`/pedidos/${m.pedidoId}`}>Pedido N° {m.pedidoId}</Link>
-            : m.compraId ? <Link to={`/compras/${m.compraId}`}>Compra N° {m.compraId}</Link>
+            : m.compraId ? (esDueno ? <Link to={`/compras/${m.compraId}`}>Compra N° {m.compraId}</Link> : `Sobrante de la compra N° ${m.compraId}`)
               : m.motivo}
           {m.usuarioNombre && <Typography.Text type="secondary"> · {m.usuarioNombre}</Typography.Text>}
         </>
@@ -191,15 +191,18 @@ export function StockPage() {
         extra={esDueno && <Button icon={<PlusOutlined />} onClick={abrirNuevo}>Cargar producto</Button>}
       >
         <Typography.Paragraph type="secondary">
-          Lo que sobra de las compras (al confirmar la compra, los bultos enteros menos lo pedido) queda acá y se vende
-          desde la sección "Stock del depósito" al tomar un pedido. Si el producto viene en la lista de la semana, se vende
-          a ese precio; si no, al costo con que entró más el margen.
+          {esDueno
+            ? <>Lo que sobra de las compras (al confirmar la compra, los bultos enteros menos lo pedido) queda acá y se vende
+              desde la sección "Stock del depósito" al tomar un pedido. Si el producto viene en la lista de la semana, se vende
+              a ese precio; si no, al costo con que entró más el margen.</>
+            : <>Lo que hay guardado en el depósito. Si al contar no coincide, o algo se rompió, usá Ajustar; si un compañero
+              se lleva algo, anotalo con el botón del empleado.</>}
         </Typography.Paragraph>
         <Row gutter={16} style={{ marginBottom: 16 }}>
           <Col xs={12} md={6}><Statistic title="Productos con stock" value={conStock.length} /></Col>
           <Col xs={12} md={6}><Statistic title="Unidades" value={unidades} /></Col>
           {esDueno && <Col xs={12} md={6}><Statistic title="Valor a costo" value={formatearPesos(valorCosto)} /></Col>}
-          <Col xs={12} md={6}><Statistic title="Valor a precio de venta" value={formatearPesos(valorVenta)} /></Col>
+          {esDueno && <Col xs={12} md={6}><Statistic title="Valor a precio de venta" value={formatearPesos(valorVenta)} /></Col>}
         </Row>
         <Flex gap={12} wrap align="center" style={{ marginBottom: 16 }}>
           <Input allowClear prefix={<SearchOutlined />} placeholder="Buscar por nombre, presentación, proveedor o código"
