@@ -13,6 +13,7 @@ import com.distribuidora.core.usuario.UsuarioRepository;
 import com.distribuidora.core.util.RangoFechas;
 import com.distribuidora.listas.ListaService;
 import com.distribuidora.listas.Oferta;
+import com.distribuidora.pedidos.dto.BultoConsolidado;
 import com.distribuidora.pedidos.dto.ItemPedidoRequest;
 import com.distribuidora.pedidos.dto.PedidoRequest;
 import com.distribuidora.pedidos.dto.PedidoResponse;
@@ -125,6 +126,33 @@ public class PedidoService {
         pedido.cancelar();
         auditoriaService.registrar(emailUsuario, "Pedido", id, AccionAuditoria.ACTUALIZAR, "Pedido cancelado");
         return PedidoResponse.detalle(pedido);
+    }
+
+    /**
+     * Consolidado de la semana: por cada producto de las listas vigentes, cuántas unidades se pidieron
+     * entre todos los pedidos (no cancelados) y cómo queda en bultos. Lo ven todos los vendedores,
+     * para poder completar los bultos abiertos.
+     */
+    @Transactional(readOnly = true)
+    public List<BultoConsolidado> bultosDeLaSemana() {
+        Map<Long, long[]> pedidas = new HashMap<>();
+        for (Object[] fila : pedidoRepository.unidadesPedidasDeLaSemana()) {
+            pedidas.put((Long) fila[0], new long[]{((Number) fila[1]).longValue(), ((Number) fila[2]).longValue()});
+        }
+        Map<Long, Oferta> ofertas = listaService.ofertas(pedidas.keySet());
+        return pedidas.entrySet().stream()
+                .filter(e -> ofertas.containsKey(e.getKey()))
+                .map(e -> {
+                    var item = ofertas.get(e.getKey()).item();
+                    int porBulto = item.getUnidadesPorBulto();
+                    long unidades = e.getValue()[0];
+                    long sueltas = unidades % porBulto;
+                    return new BultoConsolidado(item.getId(), item.getProducto().getId(), item.getProducto().getNombre(),
+                            item.getPresentacion(), item.getLista().getProveedor().getNombre(), porBulto, unidades,
+                            unidades / porBulto, sueltas, sueltas == 0 ? 0 : porBulto - sueltas, e.getValue()[1]);
+                })
+                .sorted(java.util.Comparator.comparing(BultoConsolidado::nombre))
+                .toList();
     }
 
     /** Para cuenta corriente: total entregado (lo que se le vendió) por cliente. */

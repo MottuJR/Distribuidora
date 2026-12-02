@@ -6,11 +6,12 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { Link, useNavigate } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
 import { CobroModal } from '../components/CobroModal';
-import { buscarPedidos, cancelarPedido, entregarPedido } from '../api/pedidos';
+import { buscarPedidos, bultosDeLaSemana, cancelarPedido, entregarPedido } from '../api/pedidos';
+import { BultosAbiertos } from '../components/BultosAbiertos';
 import { listarClientes } from '../api/clientes';
 import { mensajeDeError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { ESTADOS_PEDIDO, type Cliente, type EstadoPedido, type Pedido } from '../types';
+import { ESTADOS_PEDIDO, type BultoConsolidado, type Cliente, type EstadoPedido, type Pedido } from '../types';
 import { formatearFecha, formatearPesos } from '../utils/formato';
 
 export function PedidosPage() {
@@ -24,8 +25,12 @@ export function PedidosPage() {
   const [clienteId, setClienteId] = useState<number>();
   const [rango, setRango] = useState<[Dayjs, Dayjs] | null>([dayjs().subtract(30, 'day'), dayjs()]);
 
+  const [bultos, setBultos] = useState<BultoConsolidado[]>([]);
+  const [cargandoBultos, setCargandoBultos] = useState(true);
+
   const cargar = useCallback(() => {
     setCargando(true);
+    bultosDeLaSemana().then(setBultos).catch(() => undefined).finally(() => setCargandoBultos(false));
     buscarPedidos({
       estado,
       clienteId,
@@ -127,6 +132,9 @@ export function PedidosPage() {
         </Flex>
         <Table columns={columnas} dataSource={pedidos} rowKey="id" loading={cargando} pagination={{ pageSize: 50 }} />
       </Card>
+      <div style={{ marginTop: 16 }}>
+        <BultosAbiertos filas={bultos} cargando={cargandoBultos} />
+      </div>
       <CobroModal
         abierto={cobrando != null}
         cliente={cobrando && { id: cobrando.clienteId, nombre: cobrando.clienteNombre }}

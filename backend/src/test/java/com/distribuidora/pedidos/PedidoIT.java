@@ -104,6 +104,30 @@ class PedidoIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void elConsolidadoDeLaSemanaSumaLosPedidosYMuestraElBultoAbierto() throws Exception {
+        // aceite: bulto de 12. Un cliente pide 6, otro 7 → 13 u. = 1 bulto + 1 suelta, faltan 11.
+        crear(admin, "{\"itemListaId\":%d,\"bultos\":0,\"unidades\":6}".formatted(aceiteItem));
+        crear(admin, "{\"itemListaId\":%d,\"bultos\":0,\"unidades\":7},{\"itemListaId\":%d,\"bultos\":2,\"unidades\":0}"
+                .formatted(aceiteItem, yerbaItem));
+        long cancelado = crear(admin, "{\"itemListaId\":%d,\"bultos\":5,\"unidades\":0}".formatted(aceiteItem)).get("id").asLong();
+        mockMvc.perform(post("/api/pedidos/" + cancelado + "/cancelar").header("Authorization", admin)).andExpect(status().isOk());
+
+        JsonNode aceite = null;
+        JsonNode yerba = null;
+        for (JsonNode b : json(mockMvc.perform(get("/api/pedidos/bultos").header("Authorization", admin)).andExpect(status().isOk()))) {
+            if (b.get("itemListaId").asLong() == aceiteItem) aceite = b;
+            if (b.get("itemListaId").asLong() == yerbaItem) yerba = b;
+        }
+        assertThat(aceite).isNotNull();
+        assertThat(aceite.get("unidadesPedidas").asLong()).isEqualTo(13); // el cancelado no cuenta
+        assertThat(aceite.get("bultosCompletos").asLong()).isEqualTo(1);
+        assertThat(aceite.get("unidadesSueltas").asLong()).isEqualTo(1);
+        assertThat(aceite.get("faltanParaCerrar").asLong()).isEqualTo(11);
+        assertThat(aceite.get("cantidadPedidos").asLong()).isEqualTo(2);
+        assertThat(yerba.get("faltanParaCerrar").asLong()).isZero(); // 2 bultos justos
+    }
+
+    @Test
     void validaCantidadesYProductosRepetidos() throws Exception {
         mockMvc.perform(post("/api/pedidos").header("Authorization", admin).contentType("application/json")
                         .content(body(clienteId, "{\"itemListaId\":%d,\"bultos\":0,\"unidades\":0}".formatted(yerbaItem))))

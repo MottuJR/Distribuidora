@@ -1,5 +1,6 @@
 package com.distribuidora.pedidos;
 
+import com.distribuidora.pedidos.dto.BultoConsolidado;
 import com.distribuidora.pedidos.dto.PedidoRequest;
 import com.distribuidora.pedidos.dto.PedidoResponse;
 import jakarta.validation.Valid;
@@ -39,6 +40,12 @@ public class PedidoController {
                                        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta,
                                        Principal principal) {
         return pedidoService.buscar(clienteId, vendedorId, estado, desde, hasta, principal.getName());
+    }
+
+    /** Lo pedido en la semana por producto, pasado a bultos (para ver los bultos abiertos). */
+    @GetMapping("/bultos")
+    public List<BultoConsolidado> bultosDeLaSemana() {
+        return pedidoService.bultosDeLaSemana();
     }
 
     @GetMapping("/{id}")

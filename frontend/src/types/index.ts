@@ -271,3 +271,18 @@ export interface CuentaCorriente {
   saldo: SaldoCliente;
   movimientos: MovimientoCuenta[];
 }
+
+/** Lo pedido de un producto entre todos los pedidos de la semana, pasado a bultos. */
+export interface BultoConsolidado {
+  itemListaId: number;
+  productoId: number;
+  nombre: string;
+  presentacion: string | null;
+  proveedorNombre: string;
+  unidadesPorBulto: number;
+  unidadesPedidas: number;
+  bultosCompletos: number;
+  unidadesSueltas: number;
+  faltanParaCerrar: number;
+  cantidadPedidos: number;
+}

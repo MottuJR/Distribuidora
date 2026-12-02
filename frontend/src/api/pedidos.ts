@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import type { EstadoPedido, Pedido } from '../types';
+import type { BultoConsolidado, EstadoPedido, Pedido } from '../types';
 
 export interface PedidoPayload {
   clienteId: number;
@@ -36,4 +36,8 @@ export async function entregarPedido(id: number): Promise<Pedido> {
 
 export async function cancelarPedido(id: number): Promise<Pedido> {
   return (await apiClient.post<Pedido>(`/api/pedidos/${id}/cancelar`)).data;
+}
+
+export async function bultosDeLaSemana(): Promise<BultoConsolidado[]> {
+  return (await apiClient.get<BultoConsolidado[]>('/api/pedidos/bultos')).data;
 }

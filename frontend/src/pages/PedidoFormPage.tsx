@@ -8,10 +8,12 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
 import { catalogoDeLaSemana } from '../api/listas';
 import { listarClientes } from '../api/clientes';
-import { actualizarPedido, crearPedido, obtenerPedido } from '../api/pedidos';
+import { actualizarPedido, bultosDeLaSemana, crearPedido, obtenerPedido } from '../api/pedidos';
+import { BultosAbiertos } from '../components/BultosAbiertos';
+import { aBultos } from '../utils/bultos';
 import { mensajeDeError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { ESTADOS_PEDIDO, type Cliente, type ItemLista, type Pedido } from '../types';
+import { ESTADOS_PEDIDO, type BultoConsolidado, type Cliente, type ItemLista, type Pedido } from '../types';
 import { formatearPesos, normalizar } from '../utils/formato';
 
 interface Linea {
@@ -26,6 +28,23 @@ interface Linea {
 }
 
 const MAX_RESULTADOS = 20;
+
+/** "En la semana: 13 u. = 1 bulto + 1 u. (faltan 11 para cerrar)" */
+function NotaBulto({ b }: { b?: BultoConsolidado }) {
+  if (!b) return null;
+  const texto = `En la semana: ${b.unidadesPedidas} u. = ${b.bultosCompletos} ${b.bultosCompletos === 1 ? 'bulto' : 'bultos'}`;
+  return (
+    <div style={{ fontSize: 12 }}>
+      {b.faltanParaCerrar === 0 ? (
+        <Typography.Text type="success">{texto} {b.bultosCompletos === 1 ? 'justo' : 'justos'}</Typography.Text>
+      ) : (
+        <Typography.Text type="warning">
+          {texto} + {b.unidadesSueltas} u. (faltan {b.faltanParaCerrar} para cerrar)
+        </Typography.Text>
+      )}
+    </div>
+  );
+}
 
 export function PedidoFormPage() {
   const { id } = useParams();
@@ -45,11 +64,20 @@ export function PedidoFormPage() {
 
   const editable = hasRole('DUENO', 'VENDEDOR') && (!pedido || pedido.estado === 'PENDIENTE');
 
+  // Lo pedido en la semana por todos los clientes (ya guardado), para los bultos abiertos.
+  const [bultosGuardados, setBultosGuardados] = useState<BultoConsolidado[]>([]);
+
   useEffect(() => {
-    Promise.all([catalogoDeLaSemana(), listarClientes(), pedidoId ? obtenerPedido(pedidoId) : Promise.resolve(null)])
-      .then(([items, cs, p]) => {
+    Promise.all([
+      catalogoDeLaSemana(),
+      listarClientes(),
+      pedidoId ? obtenerPedido(pedidoId) : Promise.resolve(null),
+      bultosDeLaSemana(),
+    ])
+      .then(([items, cs, p, bs]) => {
         setSemana(items);
         setClientes(cs);
+        setBultosGuardados(bs);
         if (p) {
           setPedido(p);
           setClienteId(p.clienteId);
@@ -104,6 +132,64 @@ export function PedidoFormPage() {
   const cantidad = (l: Linea) => l.bultos * l.unidadesPorBulto + l.unidades;
   const total = lineas.reduce((s, l) => s + cantidad(l) * l.precioUnitario, 0);
   const lineasVacias = lineas.filter((l) => cantidad(l) === 0).length;
+
+  // Bultos de la semana contando lo que se está anotando ahora: a lo ya guardado se le resta lo que
+  // este pedido tenía guardado (si se está editando) y se le suma lo que tiene en pantalla.
+  const bultosConEstePedido = useMemo(() => {
+    const guardadoEnEste = new Map<number, number>();
+    if (pedido && pedido.estado !== 'CANCELADO') {
+      for (const i of pedido.items) guardadoEnEste.set(i.itemListaId, i.cantidadTotal);
+    }
+    const porItem = new Map(bultosGuardados.map((b) => [b.itemListaId, { ...b }]));
+    for (const l of lineas) {
+      const anterior = guardadoEnEste.get(l.itemListaId) ?? 0;
+      const base = porItem.get(l.itemListaId);
+      if (base) {
+        base.unidadesPedidas += cantidad(l) - anterior;
+        if (anterior === 0 && cantidad(l) > 0) base.cantidadPedidos += 1;
+      } else if (cantidad(l) > 0) {
+        porItem.set(l.itemListaId, {
+          itemListaId: l.itemListaId, productoId: 0, nombre: l.descripcion, presentacion: l.presentacion,
+          proveedorNombre: l.proveedorNombre, unidadesPorBulto: l.unidadesPorBulto, unidadesPedidas: cantidad(l),
+          bultosCompletos: 0, unidadesSueltas: 0, faltanParaCerrar: 0, cantidadPedidos: 1,
+        });
+      }
+    }
+    // Líneas que se sacaron del pedido en pantalla: restar lo que tenían guardado.
+    for (const [itemListaId, anterior] of guardadoEnEste) {
+      const base = porItem.get(itemListaId);
+      if (base && !lineas.some((l) => l.itemListaId === itemListaId)) {
+        base.unidadesPedidas -= anterior;
+        base.cantidadPedidos -= 1;
+      }
+    }
+    return new Map([...porItem].filter(([, b]) => b.unidadesPedidas > 0).map(([k, b]) => [k, aBultos(b)]));
+  }, [bultosGuardados, lineas, pedido]);
+
+  /** Suma a este pedido las unidades que faltan para cerrar el bulto. */
+  function completar(fila: BultoConsolidado) {
+    const existente = lineas.find((l) => l.itemListaId === fila.itemListaId);
+    if (existente) {
+      cambiar(fila.itemListaId, 'unidades', existente.unidades + fila.faltanParaCerrar);
+    } else {
+      const item = semana.find((i) => i.itemId === fila.itemListaId);
+      if (!item) {
+        message.warning('Ese producto ya no está en la lista de la semana');
+        return;
+      }
+      setLineas((ls) => [...ls, {
+        itemListaId: item.itemId,
+        descripcion: item.nombre,
+        presentacion: item.presentacion,
+        proveedorNombre: item.proveedorNombre,
+        unidadesPorBulto: item.unidadesPorBulto,
+        precioUnitario: item.precioUnitario,
+        bultos: 0,
+        unidades: fila.faltanParaCerrar,
+      }]);
+    }
+    message.success(`Agregadas ${fila.faltanParaCerrar} u. de ${fila.nombre}: bulto completo`);
+  }
 
   async function guardar() {
     if (!clienteId) {
@@ -162,6 +248,7 @@ export function PedidoFormPage() {
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {[l.presentacion, l.proveedorNombre, `bulto x ${l.unidadesPorBulto}`].filter(Boolean).join(' · ')}
           </Typography.Text>
+          <NotaBulto b={bultosConEstePedido.get(l.itemListaId)} />
         </>
       ),
     },
@@ -267,6 +354,11 @@ export function PedidoFormPage() {
             </Flex>
           )}
         </Card>
+
+        {editable && (
+          <BultosAbiertos filas={[...bultosConEstePedido.values()]} onCompletar={completar}
+            titulo="Bultos abiertos de la semana (contando este pedido)" />
+        )}
       </Flex>
     </AppLayout>
   );
