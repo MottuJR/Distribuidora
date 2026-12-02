@@ -72,6 +72,10 @@ public class Producto extends Auditable {
     @Column(nullable = false)
     private boolean activo = true;
 
+    /** Listas en PDF: si el precio que manda el proveedor es por caja (true) o por unidad (false); null = no se confirmó. */
+    @Column(name = "precio_por_bulto")
+    private Boolean precioPorBulto;
+
     protected Producto() {
     }
 
@@ -99,6 +103,8 @@ public class Producto extends Auditable {
     public void setUnidadesPorBulto(int unidadesPorBulto) { this.unidadesPorBulto = unidadesPorBulto; }
     public BigDecimal getCostoUnitario() { return costoUnitario; }
     public void setCostoUnitario(BigDecimal costoUnitario) { this.costoUnitario = costoUnitario; }
+    public Boolean getPrecioPorBulto() { return precioPorBulto; }
+    public void setPrecioPorBulto(Boolean precioPorBulto) { this.precioPorBulto = precioPorBulto; }
     public String getRubro() { return rubro; }
     public void setRubro(String rubro) { this.rubro = rubro; }
     public Categoria getCategoria() { return categoria; }

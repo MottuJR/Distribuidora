@@ -31,3 +31,14 @@ export async function retirarLista(id: number): Promise<ListaProveedor> {
 export async function catalogoDeLaSemana(): Promise<ItemLista[]> {
   return (await apiClient.get<ItemLista[]>('/api/semana')).data;
 }
+
+export interface FormatoItem {
+  itemId: number;
+  unidadesPorBulto: number;
+  precioPorBulto: boolean;
+}
+
+/** Listas en PDF: confirma unidades por bulto y si el precio es por caja. */
+export async function confirmarFormato(listaId: number, items: FormatoItem[]): Promise<ItemLista[]> {
+  return (await apiClient.put<ItemLista[]>(`/api/listas/${listaId}/formato`, { items })).data;
+}

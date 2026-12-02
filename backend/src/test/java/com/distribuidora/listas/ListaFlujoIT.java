@@ -186,6 +186,71 @@ class ListaFlujoIT extends AbstractIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void laListaEnPdfSeConfirmaUnaVezYLasSemanasSiguientesSeRecuerda() throws Exception {
+        long proveedorId = crearProveedor("Baggio " + sufijo);
+        JsonNode r1 = importarPdf(proveedorId, listaPdf("00581  CHOCOLATADA BAGGIO 8 X 1 LT    16948,40",
+                "01645  FILLS CLASICA 90 GRS CAJ X 18 UN    1130,88"));
+        assertThat(r1.get("aConfirmar").asInt()).isEqualTo(2);
+        long listaId = r1.get("lista").get("id").asLong();
+        assertThat(deProveedorEnSemana(proveedorId)).isEmpty(); // a confirmar: no se venden
+
+        JsonNode items = json(mockMvc.perform(autenticado(get("/api/listas/" + listaId + "/items"))).andExpect(status().isOk()));
+        long choco = 0, fills = 0;
+        for (JsonNode i : items) {
+            assertThat(i.get("aConfirmar").asBoolean()).isTrue();
+            if (i.get("codigoBarras").asText().equals("00581")) choco = i.get("itemId").asLong();
+            if (i.get("codigoBarras").asText().equals("01645")) fills = i.get("itemId").asLong();
+        }
+        mockMvc.perform(autenticado(put("/api/listas/" + listaId + "/formato")).contentType("application/json")
+                        .content("{\"items\":[{\"itemId\":%d,\"unidadesPorBulto\":8,\"precioPorBulto\":true},{\"itemId\":%d,\"unidadesPorBulto\":18,\"precioPorBulto\":false}]}"
+                                .formatted(choco, fills)))
+                .andExpect(status().isOk());
+        List<JsonNode> enVenta = deProveedorEnSemana(proveedorId);
+        assertThat(enVenta).hasSize(2);
+        for (JsonNode i : enVenta) {
+            if (i.get("codigoBarras").asText().equals("00581")) {
+                assertThat(i.get("costoUnitario").decimalValue()).isEqualByComparingTo("2118.55");
+                assertThat(i.get("unidadesPorBulto").asInt()).isEqualTo(8);
+            } else {
+                assertThat(i.get("costoUnitario").decimalValue()).isEqualByComparingTo("1130.88");
+            }
+        }
+
+        // La semana siguiente: lo ya confirmado se usa con el precio nuevo; solo se confirma lo nuevo.
+        JsonNode r2 = importarPdf(proveedorId, listaPdf("00581  CHOCOLATADA BAGGIO 8 X 1 LT    17600,00",
+                "01645  FILLS CLASICA 90 GRS CAJ X 18 UN    1200,00", "00999  JUGO NUEVO 6 X 1 LT    6000,00"));
+        assertThat(r2.get("aConfirmar").asInt()).isEqualTo(1);
+        enVenta = deProveedorEnSemana(proveedorId);
+        assertThat(enVenta).hasSize(2);
+        for (JsonNode i : enVenta) {
+            if (i.get("codigoBarras").asText().equals("00581")) {
+                assertThat(i.get("costoUnitario").decimalValue()).isEqualByComparingTo("2200");
+            }
+        }
+    }
+
+    private static byte[] listaPdf(String... productos) throws Exception {
+        List<String> lineas = new ArrayList<>(List.of("Lista de Precios", "001  COMESTIBLES", "  001007  LECHES"));
+        for (String p : productos) lineas.add("                  " + p);
+        return com.distribuidora.compras.RemitoDePrueba.pdf(lineas.toArray(String[]::new));
+    }
+
+    private JsonNode importarPdf(long proveedorId, byte[] pdf) throws Exception {
+        return json(mockMvc.perform(autenticado(multipart("/api/listas")
+                        .file(new MockMultipartFile("archivo", "lista.pdf", "application/pdf", pdf))
+                        .param("proveedorId", String.valueOf(proveedorId))))
+                .andExpect(status().isOk()));
+    }
+
+    private List<JsonNode> deProveedorEnSemana(long proveedorId) throws Exception {
+        List<JsonNode> res = new ArrayList<>();
+        for (JsonNode i : semana()) {
+            if (i.get("proveedorId").asLong() == proveedorId) res.add(i);
+        }
+        return res;
+    }
+
     private void editar(long productoId, String nombre, Long categoriaId, String margen) throws Exception {
         mockMvc.perform(autenticado(put("/api/productos/" + productoId)).contentType("application/json")
                         .content("{\"nombre\":\"%s\",\"unidadesPorBulto\":10,\"categoriaId\":%s,\"margenPorcentaje\":%s,\"revisado\":true}"

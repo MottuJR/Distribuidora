@@ -10,12 +10,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 
 /** Arma un PDF simple con una línea de texto por renglón, como el remito del mayorista. */
-final class RemitoDePrueba {
+public final class RemitoDePrueba {
 
     private RemitoDePrueba() {
     }
 
-    static byte[] pdf(String... lineas) throws IOException {
+    public static byte[] pdf(String... lineas) throws IOException {
         try (PDDocument doc = new PDDocument(); ByteArrayOutputStream salida = new ByteArrayOutputStream()) {
             PDPage pagina = new PDPage();
             doc.addPage(pagina);

@@ -33,6 +33,11 @@ public record ItemListaResponse(
         EstadoRevision estadoRevision,
         BigDecimal mejorCostoUnitario,
         int proveedoresConMismoCodigo,
-        boolean pedidosCerrados
+        boolean pedidosCerrados,
+        /** Listas en PDF: el precio como vino (por unidad o por caja); null para el vendedor y en listas Excel. */
+        BigDecimal precioLista,
+        Boolean precioPorBulto,
+        /** Falta confirmar bulto y precio: no se vende todavía. */
+        boolean aConfirmar
 ) {
 }

@@ -149,6 +149,11 @@ export function ListasPage() {
     { title: 'Cargó', dataIndex: 'usuarioNombre', render: (v) => v ?? '—' },
     { title: 'Productos', dataIndex: 'cantidadItems', align: 'right' },
     {
+      title: 'A confirmar',
+      dataIndex: 'aConfirmar',
+      render: (n: number, l) => (n > 0 ? <Link to={`/listas/${l.id}/confirmar`}><Tag color="orange">{n} a confirmar</Tag></Link> : null),
+    },
+    {
       title: 'Estado',
       dataIndex: 'estado',
       render: (estado: string, l) =>
@@ -203,7 +208,7 @@ export function ListasPage() {
               notFoundContent={<Link to="/proveedores">Primero cargá un proveedor</Link>}
             />
             <Upload
-              accept=".xlsx,.xls"
+              accept=".xlsx,.xls,.pdf"
               maxCount={1}
               beforeUpload={(f) => {
                 setArchivo(f);
@@ -216,7 +221,7 @@ export function ListasPage() {
               }}
               fileList={archivo ? [{ uid: '1', name: archivo.name, status: 'done' }] : []}
             >
-              <Button icon={<UploadOutlined />}>Elegir Excel</Button>
+              <Button icon={<UploadOutlined />}>Elegir Excel o PDF</Button>
             </Upload>
             <Button type="primary" disabled={!proveedorId || !archivo} loading={procesando && !previa} onClick={verVistaPrevia}>
               Ver vista previa
@@ -234,6 +239,15 @@ export function ListasPage() {
                   {resultado.nuevos} nuevos, {resultado.actualizados} ya conocidos
                   {resultado.errores > 0 && `, ${resultado.errores} filas con error ignoradas`}
                   {resultado.listaRetiradaId && '. La lista anterior quedó retirada'}.
+                  {resultado.aConfirmar > 0 && (
+                    <>
+                      {' '}
+                      <Link to={`/listas/${resultado.lista.id}/confirmar`}>
+                        Confirmar bulto y precio de {resultado.aConfirmar} productos
+                      </Link>{' '}
+                      (no se venden hasta confirmarlos).
+                    </>
+                  )}
                   {resultado.nuevos > 0 && (
                     <>
                       {' '}
@@ -268,6 +282,11 @@ export function ListasPage() {
             }
           >
             <Typography.Paragraph type="secondary">Hojas leídas: {previa.hojasLeidas.join(', ')}</Typography.Paragraph>
+            {previa.aConfirmar > 0 && (
+              <Alert type="warning" showIcon style={{ marginBottom: 12 }}
+                title={`${previa.aConfirmar} productos nuevos: después de importar hay que confirmar cuántas unidades trae la caja y si el precio es por caja o por unidad`}
+                description="El sistema lo adivina desde la descripción. Hasta confirmarlos no se ofrecen a los clientes. Los que ya se confirmaron otras semanas usan lo que quedó guardado." />
+            )}
             <Flex gap={32} wrap style={{ marginBottom: 16 }}>
               <Statistic title="Productos válidos" value={previa.totalFilas} />
               <Statistic title="Nuevos" value={previa.nuevos.length} />

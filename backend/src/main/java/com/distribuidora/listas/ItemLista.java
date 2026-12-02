@@ -46,6 +46,17 @@ public class ItemLista {
     @Column(length = 60)
     private String rubro;
 
+    /** Listas en PDF: el precio tal como vino (por unidad o por caja). */
+    @Column(name = "precio_lista", precision = 14, scale = 4)
+    private BigDecimal precioLista;
+
+    @Column(name = "precio_por_bulto")
+    private Boolean precioPorBulto;
+
+    /** Producto nuevo de una lista en PDF: falta confirmar unidades por bulto y si el precio es por caja. No se vende hasta confirmarlo. */
+    @Column(name = "a_confirmar", nullable = false)
+    private boolean aConfirmar;
+
     protected ItemLista() {
     }
 
@@ -67,4 +78,28 @@ public class ItemLista {
     public int getUnidadesPorBulto() { return unidadesPorBulto; }
     public BigDecimal getCostoUnitario() { return costoUnitario; }
     public String getRubro() { return rubro; }
+    public BigDecimal getPrecioLista() { return precioLista; }
+    public Boolean getPrecioPorBulto() { return precioPorBulto; }
+    public boolean isAConfirmar() { return aConfirmar; }
+
+    /** Para listas en PDF: el precio original y cómo se interpreta. */
+    public void formato(BigDecimal precioLista, boolean precioPorBulto, boolean aConfirmar) {
+        this.precioLista = precioLista;
+        this.precioPorBulto = precioPorBulto;
+        this.aConfirmar = aConfirmar;
+    }
+
+    /** Se confirma (o corrige) cuántas unidades trae la caja y si el precio es por caja: recalcula el costo por unidad. */
+    public void confirmarFormato(int unidadesPorBulto, boolean precioPorBulto) {
+        this.unidadesPorBulto = unidadesPorBulto;
+        this.precioPorBulto = precioPorBulto;
+        this.costoUnitario = costoPorUnidad(precioLista, unidadesPorBulto, precioPorBulto);
+        this.aConfirmar = false;
+    }
+
+    public static BigDecimal costoPorUnidad(BigDecimal precio, int unidadesPorBulto, boolean precioPorBulto) {
+        return precioPorBulto && unidadesPorBulto > 1
+                ? precio.divide(BigDecimal.valueOf(unidadesPorBulto), 4, java.math.RoundingMode.HALF_UP)
+                : precio.setScale(4, java.math.RoundingMode.HALF_UP);
+    }
 }

@@ -89,6 +89,8 @@ export interface ListaProveedor {
   fechaRetiro: string | null;
   usuarioNombre: string | null;
   cantidadItems: number;
+  /** Listas en PDF: productos a los que falta confirmar bulto y precio. */
+  aConfirmar: number;
 }
 
 export interface FilaPrevia {
@@ -119,6 +121,7 @@ export interface VistaPreviaLista {
   noVienen: { productoId: number; codigoBarras: string; nombre: string }[];
   errores: { hoja: string; numeroFila: number; mensaje: string }[];
   reemplazaListaId: number | null;
+  aConfirmar: number;
 }
 
 export interface ResultadoImportacion {
@@ -127,6 +130,7 @@ export interface ResultadoImportacion {
   actualizados: number;
   errores: number;
   listaRetiradaId: number | null;
+  aConfirmar: number;
 }
 
 export interface ItemLista {
@@ -153,6 +157,11 @@ export interface ItemLista {
   mejorCostoUnitario: number | null;
   proveedoresConMismoCodigo: number;
   pedidosCerrados: boolean;
+  /** Listas en PDF: el precio como vino (por unidad o por caja). */
+  precioLista: number | null;
+  precioPorBulto: boolean | null;
+  /** Falta confirmar bulto y precio: no se vende todavía. */
+  aConfirmar: boolean;
 }
 
 export interface HistorialCosto {

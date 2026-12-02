@@ -25,6 +25,7 @@ import { GastosPage } from './pages/GastosPage';
 import { EmpleadosPage } from './pages/EmpleadosPage';
 import { MiCuentaPage } from './pages/MiCuentaPage';
 import { CompraPage } from './pages/CompraPage';
+import { ConfirmarListaPage } from './pages/ConfirmarListaPage';
 import { UsuariosPage } from './pages/UsuariosPage';
 
 // seccion: la entrada de NAV_ITEMS de la que toma los roles (por defecto, la misma ruta).
@@ -61,6 +62,7 @@ export default function App() {
           <Route path="/cuentas" element={protegida('/cuentas', <CuentasPage />)} />
           <Route path="/clientes" element={protegida('/clientes', <ClientesPage />)} />
           <Route path="/listas" element={protegida('/listas', <ListasPage />)} />
+          <Route path="/listas/:id/confirmar" element={protegida('/listas/:id/confirmar', <ConfirmarListaPage />, '/listas')} />
           <Route path="/productos" element={protegida('/productos', <ProductosPage />)} />
           <Route path="/categorias" element={protegida('/categorias', <CategoriasPage />)} />
           <Route path="/proveedores" element={protegida('/proveedores', <ProveedoresPage />)} />

@@ -1,7 +1,11 @@
 package com.distribuidora.listas;
 
 import com.distribuidora.core.exception.ValidacionNegocioException;
+import com.distribuidora.listas.dto.FormatoRequest;
 import com.distribuidora.listas.dto.HistorialCostoResponse;
+import jakarta.validation.Valid;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import com.distribuidora.listas.dto.ItemListaResponse;
 import com.distribuidora.listas.dto.ListaResponse;
 import com.distribuidora.listas.dto.ResultadoImportacion;
@@ -34,7 +38,12 @@ public class ListaController {
 
     @PostMapping("/listas/previsualizar")
     public VistaPreviaLista previsualizar(@RequestParam Long proveedorId, @RequestParam MultipartFile archivo) {
-        return listaService.previsualizar(proveedorId, abrir(archivo));
+        abrir(archivo);
+        try {
+            return listaService.previsualizar(proveedorId, archivo.getBytes());
+        } catch (IOException e) {
+            throw new ValidacionNegocioException("No se pudo leer el archivo");
+        }
     }
 
     @PostMapping("/listas")
@@ -57,6 +66,13 @@ public class ListaController {
     @GetMapping("/listas/{id}/items")
     public List<ItemListaResponse> items(@PathVariable Long id) {
         return listaService.items(id);
+    }
+
+    /** Listas en PDF: unidades por bulto y si el precio es por caja, por producto. */
+    @PutMapping("/listas/{id}/formato")
+    public List<ItemListaResponse> confirmarFormato(@PathVariable Long id, @Valid @RequestBody FormatoRequest request,
+                                                    Principal principal) {
+        return listaService.confirmarFormato(id, request, principal.getName());
     }
 
     @PostMapping("/listas/{id}/retirar")

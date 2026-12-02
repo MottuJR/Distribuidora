@@ -16,6 +16,8 @@ public record VistaPreviaLista(
         int sinCambios,
         List<ProductoAusente> noVienen,
         List<ErrorFila> errores,
-        Long reemplazaListaId
+        Long reemplazaListaId,
+        /** Listas en PDF: productos nuevos a los que hay que confirmar bulto y precio después de importar. */
+        int aConfirmar
 ) {
 }

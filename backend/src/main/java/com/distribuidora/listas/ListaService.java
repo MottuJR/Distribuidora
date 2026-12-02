@@ -12,6 +12,7 @@ import com.distribuidora.core.exception.ConflictoException;
 import com.distribuidora.core.exception.RecursoNoEncontradoException;
 import com.distribuidora.core.usuario.UsuarioRepository;
 import com.distribuidora.listas.dto.FilaPrevia;
+import com.distribuidora.listas.dto.FormatoRequest;
 import com.distribuidora.listas.dto.HistorialCostoResponse;
 import com.distribuidora.listas.dto.ItemListaResponse;
 import com.distribuidora.listas.dto.ListaResponse;
@@ -47,13 +48,15 @@ public class ListaService {
     private final PrecioService precioService;
     private final ConfiguracionService configuracionService;
     private final ArchivoListaRepository archivoRepository;
+    private final LectorListaPdf lectorPdf;
 
     public ListaService(ListaProveedorRepository listaRepository, ItemListaRepository itemRepository,
-                        ArchivoListaRepository archivoRepository,
+                        ArchivoListaRepository archivoRepository, LectorListaPdf lectorPdf,
                         LectorListaExcel lector, ProveedorService proveedorService, ProductoService productoService,
                         UsuarioRepository usuarioRepository, AuditoriaService auditoriaService,
                         PrecioService precioService, ConfiguracionService configuracionService) {
         this.archivoRepository = archivoRepository;
+        this.lectorPdf = lectorPdf;
         this.precioService = precioService;
         this.configuracionService = configuracionService;
         this.listaRepository = listaRepository;
@@ -67,10 +70,10 @@ public class ListaService {
 
     /** Lee el archivo y lo compara contra el catálogo sin guardar nada. */
     @Transactional(readOnly = true)
-    public VistaPreviaLista previsualizar(Long proveedorId, InputStream archivo) {
+    public VistaPreviaLista previsualizar(Long proveedorId, byte[] archivo) {
         Proveedor proveedor = proveedorService.obtener(proveedorId);
-        LectorListaExcel.Resultado leido = lector.leer(archivo);
-        Map<String, Producto> existentes = productoService.buscarPorCodigos(proveedorId, codigos(leido.filas()));
+        Lectura leido = leer(proveedorId, archivo);
+        Map<String, Producto> existentes = leido.existentes();
 
         List<FilaPrevia> nuevos = new ArrayList<>();
         List<FilaPrevia> cambiosPrecio = new ArrayList<>();
@@ -108,7 +111,7 @@ public class ListaService {
 
         return new VistaPreviaLista(proveedor.getId(), proveedor.getNombre(), leido.hojasLeidas(), leido.filas().size(), nuevos,
                 cambiosPrecio, cambiosNombre, cambiosBulto, sinCambios, noVienen, leido.errores(),
-                vigente.map(ListaProveedor::getId).orElse(null));
+                vigente.map(ListaProveedor::getId).orElse(null), leido.aConfirmar());
     }
 
     /**
@@ -119,8 +122,8 @@ public class ListaService {
     public ResultadoImportacion confirmar(Long proveedorId, byte[] archivo, String nombreArchivo, String contentType,
                                           String emailUsuario) {
         Proveedor proveedor = proveedorService.obtener(proveedorId);
-        LectorListaExcel.Resultado leido = lector.leer(new java.io.ByteArrayInputStream(archivo));
-        Map<String, Producto> existentes = productoService.buscarPorCodigos(proveedorId, codigos(leido.filas()));
+        Lectura leido = leer(proveedorId, archivo);
+        Map<String, Producto> existentes = leido.existentes();
 
         Long retiradaId = listaRepository.findByProveedorIdAndEstado(proveedorId, EstadoLista.VIGENTE)
                 .map(anterior -> {
@@ -141,17 +144,100 @@ public class ListaService {
                 nuevos++;
             }
             Producto producto = productoService.registrarDesdeLista(proveedor, fila, existente);
-            items.add(new ItemLista(lista, producto, fila));
+            ItemLista item = new ItemLista(lista, producto, fila);
+            LectorListaPdf.Precio formato = leido.formatos().get(fila.codigoBarras());
+            if (formato != null) {
+                boolean aConfirmar = existente == null || existente.getPrecioPorBulto() == null;
+                item.formato(formato.precioLista(), formato.precioPorBulto(), aConfirmar);
+                if (!aConfirmar) producto.setPrecioPorBulto(formato.precioPorBulto());
+            }
+            items.add(item);
         }
         itemRepository.saveAll(items);
         archivoRepository.save(new ArchivoLista(lista.getId(), nombreArchivo, contentType, archivo));
 
         auditoriaService.registrar(emailUsuario, "Lista", lista.getId(), AccionAuditoria.CREAR,
                 "Lista de " + proveedor.getNombre() + ": " + items.size() + " productos (" + nuevos + " nuevos)"
-                        + (retiradaId != null ? ", retira la lista " + retiradaId : ""));
+                        + (retiradaId != null ? ", retira la lista " + retiradaId : "")
+                        + (leido.aConfirmar() > 0 ? ". " + leido.aConfirmar() + " a confirmar (unidades por bulto y precio)" : ""));
 
-        return new ResultadoImportacion(ListaResponse.from(lista, items.size()), nuevos, items.size() - nuevos,
-                leido.errores().size(), retiradaId);
+        return new ResultadoImportacion(ListaResponse.from(lista, items.size(), leido.aConfirmar()), nuevos, items.size() - nuevos,
+                leido.errores().size(), retiradaId, leido.aConfirmar());
+    }
+
+    /**
+     * Lo leído del archivo, ya con el costo por unidad. formatos: solo en listas en PDF, por código,
+     * el precio original y si es por caja (lo confirmado antes o, si es nuevo, lo adivinado).
+     */
+    private record Lectura(List<FilaLista> filas, List<LectorListaExcel.ErrorFila> errores, List<String> hojasLeidas,
+                           Map<String, Producto> existentes, Map<String, LectorListaPdf.Precio> formatos, int aConfirmar) {
+    }
+
+    /** Excel (Mariano Max) o PDF (Baggio), según el contenido del archivo. */
+    private Lectura leer(Long proveedorId, byte[] archivo) {
+        if (!LectorListaPdf.esPdf(archivo)) {
+            LectorListaExcel.Resultado r = lector.leer(new java.io.ByteArrayInputStream(archivo));
+            return new Lectura(r.filas(), r.errores(), r.hojasLeidas(),
+                    productoService.buscarPorCodigos(proveedorId, codigos(r.filas())), Map.of(), 0);
+        }
+        LectorListaPdf.Resultado r = lectorPdf.leer(archivo);
+        Map<String, Producto> existentes = productoService.buscarPorCodigos(proveedorId, codigos(r.filas()));
+        List<FilaLista> filas = new ArrayList<>();
+        Map<String, LectorListaPdf.Precio> formatos = new HashMap<>();
+        int aConfirmar = 0;
+        for (FilaLista f : r.filas()) {
+            LectorListaPdf.Precio leido = r.precios().get(f.codigoBarras());
+            Producto p = existentes.get(f.codigoBarras());
+            // Ya confirmado otra semana: se usa lo que quedó (el proveedor no cambia si un precio es por caja o por unidad).
+            LectorListaPdf.Precio formato = p != null && p.getPrecioPorBulto() != null
+                    ? new LectorListaPdf.Precio(leido.precioLista(), p.getUnidadesPorBulto(), p.getPrecioPorBulto())
+                    : leido;
+            if (p == null || p.getPrecioPorBulto() == null) aConfirmar++;
+            formatos.put(f.codigoBarras(), formato);
+            filas.add(new FilaLista(f.rubro(), f.numeroFila(), f.codigoBarras(), f.descripcion(), f.presentacion(),
+                    formato.unidadesPorBulto(), ItemLista.costoPorUnidad(formato.precioLista(), formato.unidadesPorBulto(),
+                    formato.precioPorBulto())));
+        }
+        return new Lectura(filas, r.errores(), r.rubros(), existentes, formatos, aConfirmar);
+    }
+
+    /**
+     * Listas en PDF: el dueño confirma (o corrige) cuántas unidades trae la caja y si el precio es por
+     * caja. Queda guardado en el producto para las semanas siguientes. No se puede cambiar si ya hay
+     * pedidos con ese producto de esta lista.
+     */
+    @Transactional
+    public List<ItemListaResponse> confirmarFormato(Long listaId, FormatoRequest request, String emailUsuario) {
+        ListaProveedor lista = obtener(listaId);
+        Map<Long, ItemLista> items = itemRepository.findByListaId(listaId).stream()
+                .collect(Collectors.toMap(ItemLista::getId, java.util.function.Function.identity()));
+        int cambiados = 0;
+        for (FormatoRequest.Item r : request.items()) {
+            ItemLista item = items.get(r.itemId());
+            if (item == null) {
+                throw new RecursoNoEncontradoException("El producto " + r.itemId() + " no es de esta lista");
+            }
+            if (item.getPrecioLista() == null) {
+                throw new com.distribuidora.core.exception.ValidacionNegocioException(
+                        "Solo se confirma en listas cargadas en PDF: " + item.getDescripcion());
+            }
+            boolean cambia = item.getUnidadesPorBulto() != r.unidadesPorBulto()
+                    || !Boolean.valueOf(r.precioPorBulto()).equals(item.getPrecioPorBulto());
+            if (cambia && itemRepository.tienePedidos(item.getId())) {
+                throw new ConflictoException(item.getDescripcion() + " ya está en pedidos: no se puede cambiar el bulto ni el precio");
+            }
+            item.confirmarFormato(r.unidadesPorBulto(), r.precioPorBulto());
+            Producto p = item.getProducto();
+            p.setPrecioPorBulto(r.precioPorBulto());
+            if (lista.getEstado() == EstadoLista.VIGENTE) {
+                p.setUnidadesPorBulto(r.unidadesPorBulto());
+                p.setCostoUnitario(item.getCostoUnitario());
+            }
+            cambiados++;
+        }
+        auditoriaService.registrar(emailUsuario, "Lista", listaId, AccionAuditoria.ACTUALIZAR,
+                "Lista de " + lista.getProveedor().getNombre() + ": " + cambiados + " productos confirmados (bulto y precio)");
+        return items(listaId);
     }
 
     // --- Para el módulo de compras ---
@@ -172,10 +258,10 @@ public class ListaService {
         return itemRepository.findByListaId(listaId);
     }
 
-    /** El Excel original de la lista (las importadas antes de guardarlo no lo tienen). */
+    /** El Excel original de la lista (las importadas antes de guardarlo no lo tienen; las listas en PDF tampoco). */
     @Transactional(readOnly = true)
     public Optional<ArchivoLista> archivo(Long listaId) {
-        return archivoRepository.findById(listaId);
+        return archivoRepository.findById(listaId).filter(a -> !LectorListaPdf.esPdf(a.getDatos()));
     }
 
     @Transactional
@@ -192,12 +278,15 @@ public class ListaService {
 
     @Transactional(readOnly = true)
     public List<ListaResponse> listar() {
-        Map<Long, Long> cantidades = new HashMap<>();
+        Map<Long, long[]> cantidades = new HashMap<>();
         for (Object[] fila : itemRepository.contarPorLista()) {
-            cantidades.put((Long) fila[0], (Long) fila[1]);
+            cantidades.put((Long) fila[0], new long[]{((Number) fila[1]).longValue(), ((Number) fila[2]).longValue()});
         }
         return listaRepository.findAllConProveedor().stream()
-                .map(l -> ListaResponse.from(l, cantidades.getOrDefault(l.getId(), 0L)))
+                .map(l -> {
+                    long[] c = cantidades.getOrDefault(l.getId(), new long[2]);
+                    return ListaResponse.from(l, c[0], c[1]);
+                })
                 .toList();
     }
 
@@ -219,7 +308,7 @@ public class ListaService {
      */
     @Transactional(readOnly = true)
     public List<ItemListaResponse> catalogoDeLaSemana(boolean incluirCostos) {
-        List<ItemLista> vigentes = itemRepository.findVigentes();
+        List<ItemLista> vigentes = itemRepository.findVigentes().stream().filter(i -> !i.isAConfirmar()).toList();
         Map<String, List<ItemLista>> porCodigo = vigentesPorCodigo(vigentes);
         BigDecimal margenGeneral = configuracionService.margenGeneral();
         return vigentes.stream()
@@ -253,6 +342,7 @@ public class ListaService {
         BigDecimal margenGeneral = configuracionService.margenGeneral();
         Map<Long, Oferta> ofertas = new HashMap<>();
         for (ItemLista item : itemRepository.findVigentesDeProductos(productoIds)) {
+            if (item.isAConfirmar()) continue;
             ofertas.put(item.getProducto().getId(), new Oferta(item, precioService.calcular(item.getProducto(),
                     item.getCostoUnitario(), item.getUnidadesPorBulto(), margenGeneral)));
         }
@@ -304,7 +394,8 @@ public class ListaService {
                 i.getRubro(),
                 p.getCategoria() != null ? p.getCategoria().getId() : null,
                 p.getCategoria() != null ? p.getCategoria().getNombre() : null,
-                p.getEstadoRevision(), incluirCostos ? mejor : null, mismos.size(), i.getLista().isPedidosCerrados());
+                p.getEstadoRevision(), incluirCostos ? mejor : null, mismos.size(), i.getLista().isPedidosCerrados(),
+                incluirCostos ? i.getPrecioLista() : null, i.getPrecioPorBulto(), i.isAConfirmar());
     }
 
     private static FilaPrevia previa(FilaLista fila, Producto p) {

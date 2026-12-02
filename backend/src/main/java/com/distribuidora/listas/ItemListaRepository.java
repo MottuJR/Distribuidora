@@ -37,6 +37,9 @@ public interface ItemListaRepository extends JpaRepository<ItemLista, Long> {
     @Query("select i from ItemLista i join fetch i.lista l where i.producto.id = :productoId order by l.fechaCarga desc")
     List<ItemLista> findHistorialDeProducto(Long productoId);
 
-    @Query("select i.lista.id, count(i) from ItemLista i group by i.lista.id")
+    @Query("select i.lista.id, count(i), sum(case when i.aConfirmar = true then 1 else 0 end) from ItemLista i group by i.lista.id")
     List<Object[]> contarPorLista();
+
+    @Query(value = "select exists (select 1 from items_pedido where item_lista_id = :itemId)", nativeQuery = true)
+    boolean tienePedidos(Long itemId);
 }
