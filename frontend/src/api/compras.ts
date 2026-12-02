@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import type { Compra, ListaSemana } from '../types';
+import type { Compra, DestinoExtra, ListaSemana } from '../types';
 
 export async function semanaCompras(): Promise<ListaSemana[]> {
   return (await apiClient.get<ListaSemana[]>('/api/compras/semana')).data;
@@ -39,4 +39,50 @@ export async function descargarExcelCompra(id: number): Promise<void> {
   a.download = nombre ? decodeURIComponent(nombre) : `pedido-${id}.xlsx`;
   a.click();
   URL.revokeObjectURL(a.href);
+}
+
+// ---------------------------------------------------------------- Recepción de la mercadería
+
+export async function cargarRemito(id: number, archivo: File): Promise<Compra> {
+  const form = new FormData();
+  form.append('archivo', archivo);
+  return (await apiClient.post<Compra>(`/api/compras/${id}/recepcion/remito`, form)).data;
+}
+
+/** Sin remito en PDF: se da por hecho que llegó todo lo comprado y se corrige a mano. */
+export async function recibirAMano(id: number): Promise<Compra> {
+  return (await apiClient.post<Compra>(`/api/compras/${id}/recepcion/a-mano`)).data;
+}
+
+export interface CambioRecepcion {
+  itemListaId: number;
+  unidadesRecibidas: number;
+  costoUnitario?: number | null;
+  destinoExtra?: DestinoExtra | null;
+}
+
+export async function actualizarRecepcion(id: number, items: CambioRecepcion[]): Promise<Compra> {
+  return (await apiClient.put<Compra>(`/api/compras/${id}/recepcion`, { items })).data;
+}
+
+export async function sacarFaltante(id: number, pedidoId: number, itemListaId: number, unidades: number): Promise<Compra> {
+  return (await apiClient.post<Compra>(`/api/compras/${id}/recepcion/faltantes`, { pedidoId, itemListaId, unidades })).data;
+}
+
+export async function devolverFaltante(id: number, faltanteId: number): Promise<Compra> {
+  return (await apiClient.delete<Compra>(`/api/compras/${id}/recepcion/faltantes/${faltanteId}`)).data;
+}
+
+export async function cerrarRecepcion(id: number): Promise<Compra> {
+  return (await apiClient.post<Compra>(`/api/compras/${id}/recepcion/cerrar`)).data;
+}
+
+/** Abre el PDF del remito en otra pestaña. */
+export async function verRemito(id: number): Promise<void> {
+  const ventana = window.open('', '_blank'); // antes del await, para que el navegador no la bloquee
+  const respuesta = await apiClient.get<Blob>(`/api/compras/${id}/remito`, { responseType: 'blob' });
+  const url = URL.createObjectURL(new Blob([respuesta.data], { type: 'application/pdf' }));
+  if (ventana) ventana.location.href = url;
+  else window.location.href = url;
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

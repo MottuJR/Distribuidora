@@ -47,7 +47,8 @@ export function ComprasPage() {
       title: 'Estado',
       render: (_, l) => {
         if (!l.pedidosCerrados) return <Tag color="blue">Tomando pedidos</Tag>;
-        if (l.compraEstado === 'CONFIRMADA') return <Tag color="green">Compra confirmada</Tag>;
+        if (l.compraEstado === 'RECIBIDA') return <Tag color="blue">Mercadería recibida</Tag>;
+        if (l.compraEstado === 'CONFIRMADA') return <Tag color="green">Confirmada · falta recibir</Tag>;
         return <Tag color="orange">Pedidos cerrados · armando compra</Tag>;
       },
     },
@@ -97,7 +98,8 @@ export function ComprasPage() {
               {
                 title: 'Estado',
                 dataIndex: 'estado',
-                render: (e: string) => (e === 'CONFIRMADA' ? <Tag color="green">Confirmada</Tag> : <Tag color="orange">Borrador</Tag>),
+                render: (e: string) => (e === 'RECIBIDA' ? <Tag color="blue">Recibida</Tag>
+                  : e === 'CONFIRMADA' ? <Tag color="green">Confirmada · falta recibir</Tag> : <Tag color="orange">Borrador</Tag>),
               },
             ]} />
         </Card>

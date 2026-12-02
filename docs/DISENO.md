@@ -74,13 +74,17 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
   - La columna `PEDIDO` del Excel de Mariano Max va **en bultos**.
   - **Implementado (compra)**: cerrar pedidos por lista → compra BORRADOR con bultos sugeridos (hacia arriba) → ajuste manual por producto (sobrante/faltante y pedidos afectados) → Excel original con PEDIDO completo → CONFIRMADA. Reabrir descarta el borrador. *Pendiente del dueño*: si por defecto conviene comprar de más o recortar.
   - El dueño puede ajustar los bultos antes de generar el pedido al mayorista (por ejemplo, comprar 1 bulto en vez de 2 si sobran 11 u.); si compra menos de lo pedido, el sistema avisa qué pedidos quedan cortos.
-- Recepción: se carga lo que llegó realmente (a mano o desde el PDF del proveedor) y se compara contra lo comprado.
-- Faltantes → el sistema señala qué pedidos de clientes quedan afectados para ajustarlos.
-- Lo recibido entra a stock; lo entregado a clientes sale.
+- **Implementado (recepción, 2026-12-02).** Con la compra CONFIRMADA, cuando llega el pedido:
+  - Se carga el **remito en PDF** del mayorista (formato Mariano Max: "Presupuesto Nº", renglones `código - descripción  u.x bulto  bultos  precio x unidad  monto`, más códigos debajo del mismo producto e "Importe total"). Cada renglón se busca por código de barras (sin ceros adelante) en la lista de la compra; si no se compró pero está en la lista, se agrega con 0 bultos (vino de más); si no está en la lista, se avisa ("sin producto": no se puede vender ni guardar). Lo comprado que no figura en el remito queda en 0 (no llegó). Se puede volver a cargar. Sin PDF, **a mano**: se da por hecho que llegó todo lo comprado y se corrige.
+  - Por producto se ve lo pedido por los clientes, lo comprado, lo que llegó (editable) y el **precio del remito** contra el de la lista (% de variación; menos de 0,05 % se toma como igual por redondeo).
+  - **Faltantes** (decisión del dueño: elige cada vez): si llegó menos de lo que pidieron los clientes, el dueño elige a qué pedidos pendientes sacarle cuántas unidades. Queda registrado (`faltantes_pedido`) y se puede deshacer; el pedido y su remito muestran "no vino del proveedor (no se cobra)".
+  - **Lo que vino de más** (decisión del dueño: se decide cada vez): al depósito o se devuelve, producto por producto o todo junto al depósito.
+  - **Precio** (decisión del dueño): al cliente se le cobra el precio acordado; el costo pasa a ser el del remito (en las líneas de pedidos, para la ganancia real, y en lo que entra al depósito).
+  - **Cerrar recepción** exige que no falte nada para los clientes y que lo de más esté decidido. Lo que sobra (llegó − pedido − devuelto) entra al stock y la compra pasa a RECIBIDA. Se muestra el total del remito contra el total de lo recibido (lo que se paga).
 
 ### 3.6 Stock
 - **Implementado (2026-12-02).** Un solo depósito. Tabla `stock` (cantidad por producto, costo de lo último que entró) y `movimientos_stock` (COMPRA, PEDIDO, AJUSTE, con saldo).
-- Entra al **confirmar la compra**: bultos comprados × unidades − lo pedido por los clientes. (Cuando exista la recepción, se corrige con lo que llegó de verdad.)
+- Entra al **cerrar la recepción** de la compra: lo que llegó − lo pedido por los clientes − lo devuelto, al costo del remito. (Las compras confirmadas antes de la recepción ya lo habían mandado al confirmar y quedaron como RECIBIDA.)
 - Al tomar un pedido hay una sección **Stock del depósito**, aparte de la lista semanal (decisión del dueño: no ofrecer lo que no hay). Las líneas `desde_stock` no apuntan a la lista, no cuentan para la compra ni para los bultos abiertos, descuentan stock al guardar el pedido (con bloqueo de fila) y lo devuelven al bajar, quitar o cancelar.
 - Se pueden vender aunque no estén en la lista de la semana. Precio: el de la lista de la semana si el producto viene en ella (decisión del dueño); si no, el costo con que entró + margen actual. El costo de la línea es el del stock.
 - Ajustes a mano con motivo (conteo, rotura, consumo, mercadería previa).
@@ -115,7 +119,7 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 
 ## 5. Pendientes
 - [ ] Excel original de cada proveedor (el ejemplo recibido, "LISTA ALMACEN", es un PDF de ~1.110 productos).
-- [ ] Ejemplo del PDF de entrega del proveedor, para ver si se puede importar automáticamente.
+- [x] Ejemplo del PDF de entrega del proveedor: se importa automáticamente (recepción, 3.5).
 - [x] Al cliente se le vende en unidades enteras o en bultos; la unidad no se parte.
 - [x] El mismo código de barras en dos proveedores son dos productos distintos (uno por proveedor). Se agrupan por código para comparar precios.
 

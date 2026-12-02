@@ -2,6 +2,9 @@ package com.distribuidora.compras;
 
 import com.distribuidora.compras.dto.BultosRequest;
 import com.distribuidora.compras.dto.CompraResponse;
+import com.distribuidora.compras.dto.FaltanteRequest;
+import com.distribuidora.compras.dto.RecepcionRequest;
+import com.distribuidora.core.exception.ValidacionNegocioException;
 import com.distribuidora.compras.dto.ListaSemanaResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.ContentDisposition;
@@ -16,7 +19,11 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
 
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
@@ -78,6 +85,51 @@ public class CompraController {
                 .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         ContentDisposition.attachment().filename(archivo.nombre(), StandardCharsets.UTF_8).build().toString())
+                .body(archivo.contenido());
+    }
+
+    // ---------------------------------------------------------------- Recepción de la mercadería
+
+    @PostMapping(value = "/{id}/recepcion/remito", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public CompraResponse cargarRemito(@PathVariable Long id, @RequestParam("archivo") MultipartFile archivo,
+                                       Principal principal) throws IOException {
+        if (archivo.isEmpty()) throw new ValidacionNegocioException("El archivo está vacío");
+        return compraService.cargarRemito(id, archivo.getOriginalFilename(), archivo.getBytes(), principal.getName());
+    }
+
+    @PostMapping("/{id}/recepcion/a-mano")
+    public CompraResponse recibirAMano(@PathVariable Long id, Principal principal) {
+        return compraService.recibirAMano(id, principal.getName());
+    }
+
+    @PutMapping("/{id}/recepcion")
+    public CompraResponse actualizarRecepcion(@PathVariable Long id, @Valid @RequestBody RecepcionRequest request,
+                                              Principal principal) {
+        return compraService.actualizarRecepcion(id, request, principal.getName());
+    }
+
+    @PostMapping("/{id}/recepcion/faltantes")
+    public CompraResponse sacarFaltante(@PathVariable Long id, @Valid @RequestBody FaltanteRequest request, Principal principal) {
+        return compraService.sacarFaltante(id, request, principal.getName());
+    }
+
+    @DeleteMapping("/{id}/recepcion/faltantes/{faltanteId}")
+    public CompraResponse devolverFaltante(@PathVariable Long id, @PathVariable Long faltanteId, Principal principal) {
+        return compraService.devolverFaltante(id, faltanteId, principal.getName());
+    }
+
+    @PostMapping("/{id}/recepcion/cerrar")
+    public CompraResponse cerrarRecepcion(@PathVariable Long id, Principal principal) {
+        return compraService.cerrarRecepcion(id, principal.getName());
+    }
+
+    @GetMapping("/{id}/remito")
+    public ResponseEntity<byte[]> remito(@PathVariable Long id) {
+        CompraService.ArchivoCompra archivo = compraService.remito(id);
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.inline().filename(archivo.nombre(), StandardCharsets.UTF_8).build().toString())
                 .body(archivo.contenido());
     }
 }

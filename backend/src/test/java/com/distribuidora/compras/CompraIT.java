@@ -159,9 +159,14 @@ class CompraIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void alConfirmarElSobranteVaAlDepositoYSeVendeHastaAgotarlo() throws Exception {
+    void alRecibirElSobranteVaAlDepositoYSeVendeHastaAgotarlo() throws Exception {
         long compraId = cerrar().get("id").asLong(); // A: 2 bultos (24) para 13 pedidas; B: 1 bulto (10) para 3
         mockMvc.perform(post("/api/compras/" + compraId + "/confirmar").header("Authorization", admin)).andExpect(status().isOk());
+        assertThat(json(mockMvc.perform(get("/api/stock").header("Authorization", admin))).findValues("codigoBarras").stream()
+                .noneMatch(c -> c.asText().equals(codigoA))).isTrue(); // confirmar no mueve stock: entra al recibir
+        mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/a-mano").header("Authorization", admin)).andExpect(status().isOk());
+        assertThat(json(mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/cerrar").header("Authorization", admin))
+                .andExpect(status().isOk())).get("estado").asText()).isEqualTo("RECIBIDA");
 
         JsonNode a = enStock(codigoA);
         assertThat(a.get("cantidad").asInt()).isEqualTo(11);
@@ -192,6 +197,67 @@ class CompraIT extends AbstractIntegrationTest {
 
         // Las líneas del depósito no cuentan para la compra al proveedor.
         assertThat(item(detalle(compraId), itemA).get("unidadesPedidas").asLong()).isEqualTo(13);
+    }
+
+    @Test
+    void laRecepcionConRemitoSacaFaltantesDeLosPedidosYDecideLoQueVinoDeMas() throws Exception {
+        long compraId = cerrar().get("id").asLong(); // A: 2 bultos (24) para 13 pedidas; B: 1 bulto (10) para 3
+        mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/a-mano").header("Authorization", admin))
+                .andExpect(status().isConflict()); // sin confirmar
+        mockMvc.perform(post("/api/compras/" + compraId + "/confirmar").header("Authorization", admin)).andExpect(status().isOk());
+
+        // El mayorista trajo 1 bulto de A (a otro precio), 2 de B y algo que no está en la lista.
+        byte[] pdf = RemitoDePrueba.pdf("Presupuesto N\u00ba 30.248", "Fecha: 01/12/2026",
+                "0000" + codigoA + " - ACEITE " + sufijo + " 12,00 1 110,00 1.320,00",
+                codigoB + " - GASEOSA " + sufijo + " 10,00 2 55,00 1.100,00",
+                "7790000000999 - OTRA COSA 6,00 1 10,00 60,00", "Importe total: 2.480,00");
+        JsonNode compra = json(mockMvc.perform(multipart("/api/compras/" + compraId + "/recepcion/remito")
+                .file(new MockMultipartFile("archivo", "remito.pdf", "application/pdf", pdf)).header("Authorization", admin))
+                .andExpect(status().isOk()));
+        assertThat(compra.get("remitoNumero").asText()).isEqualTo("30.248");
+        assertThat(compra.get("remitoTotal").decimalValue()).isEqualByComparingTo("2480");
+        assertThat(compra.get("sinProducto")).hasSize(1);
+        assertThat(compra.get("pendientes").asLong()).isEqualTo(2);
+        JsonNode a = item(compra, itemA);
+        assertThat(a.get("unidadesRecibidas").asInt()).isEqualTo(12);
+        assertThat(a.get("costoRemito").decimalValue()).isEqualByComparingTo("110");
+        assertThat(a.get("faltaParaClientes").asLong()).isEqualTo(1);
+        assertThat(item(compra, itemB).get("extra").asLong()).isEqualTo(10);
+        mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/cerrar").header("Authorization", admin))
+                .andExpect(status().isBadRequest());
+
+        // El dueño elige a quién sacarle lo que no vino; se puede deshacer.
+        String faltante = "{\"pedidoId\":%d,\"itemListaId\":%d,\"unidades\":1}".formatted(pedido2, itemA);
+        compra = json(mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/faltantes").header("Authorization", admin)
+                .contentType("application/json").content(faltante)).andExpect(status().isOk()));
+        assertThat(item(compra, itemA).get("faltaParaClientes").asLong()).isZero();
+        long faltanteId = compra.get("faltantes").get(0).get("id").asLong();
+        compra = json(mockMvc.perform(delete("/api/compras/" + compraId + "/recepcion/faltantes/" + faltanteId)
+                .header("Authorization", admin)).andExpect(status().isOk()));
+        assertThat(item(compra, itemA).get("faltaParaClientes").asLong()).isEqualTo(1);
+        mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/faltantes").header("Authorization", admin)
+                .contentType("application/json").content(faltante)).andExpect(status().isOk());
+        JsonNode p2 = json(mockMvc.perform(get("/api/pedidos/" + pedido2).header("Authorization", admin)));
+        assertThat(p2.get("faltantes")).hasSize(1);
+        assertThat(p2.get("faltantes").get(0).get("unidades").asInt()).isEqualTo(1);
+        assertThat(p2.get("items").get(0).get("cantidadTotal").asInt()).isEqualTo(6);
+
+        // Lo que vino de más de B se devuelve; queda en el depósito lo que sobra de lo comprado.
+        compra = json(mockMvc.perform(put("/api/compras/" + compraId + "/recepcion").header("Authorization", admin)
+                .contentType("application/json")
+                .content("{\"items\":[{\"itemListaId\":%d,\"unidadesRecibidas\":20,\"destinoExtra\":\"DEVUELTO\"}]}".formatted(itemB)))
+                .andExpect(status().isOk()));
+        assertThat(compra.get("pendientes").asLong()).isZero();
+        assertThat(compra.get("totalRecibido").decimalValue()).isEqualByComparingTo("1870"); // 12 x 110 + 10 x 55
+        compra = json(mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/cerrar").header("Authorization", admin))
+                .andExpect(status().isOk()));
+        assertThat(compra.get("estado").asText()).isEqualTo("RECIBIDA");
+        JsonNode b = enStock(codigoB);
+        assertThat(b.get("cantidad").asInt()).isEqualTo(7);
+        assertThat(b.get("costoUnitario").decimalValue()).isEqualByComparingTo("55");
+        mockMvc.perform(get("/api/compras/" + compraId + "/remito").header("Authorization", admin)).andExpect(status().isOk());
+        mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/a-mano").header("Authorization", admin))
+                .andExpect(status().isConflict());
     }
 
     @Test

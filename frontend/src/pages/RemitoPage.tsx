@@ -92,6 +92,13 @@ export function RemitoPage() {
           )}
         </table>
 
+        {pedido.faltantes.length > 0 && (
+          <p>
+            <strong>No vino del proveedor (no se cobra):</strong>{' '}
+            {pedido.faltantes.map((f) => `${f.descripcion}${f.presentacion ? ` ${f.presentacion}` : ''} × ${f.unidades} u.`).join(' · ')}
+          </p>
+        )}
+
         {pedido.observaciones && <p><strong>Observaciones:</strong> {pedido.observaciones}</p>}
 
         <footer>

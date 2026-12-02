@@ -98,6 +98,15 @@ public class ItemPedido {
         return desdeStock ? "S" + producto.getId() : "L" + itemLista.getId();
     }
 
+    /** Deja la línea con este total de unidades (en bultos enteros y sueltas). */
+    public void setCantidadTotal(int total) {
+        setCantidad(total / unidadesPorBulto, total % unidadesPorBulto);
+    }
+
+    public void setCostoUnitario(BigDecimal costoUnitario) {
+        this.costoUnitario = costoUnitario;
+    }
+
     public void setCantidad(int bultos, int unidades) {
         this.bultos = bultos;
         this.unidades = unidades;

@@ -26,7 +26,7 @@ public interface PedidoRepository extends JpaRepository<Pedido, Long> {
     Optional<Pedido> findConItems(@Param("id") Long id);
 
     @Query("""
-            select new com.distribuidora.pedidos.dto.LineaDeItem(i.itemLista.id, p.id, c.nombre, i.cantidadTotal)
+            select new com.distribuidora.pedidos.dto.LineaDeItem(i.itemLista.id, p.id, c.nombre, i.cantidadTotal, p.estado, p.fecha)
             from ItemPedido i join i.pedido p join p.cliente c
             where i.itemLista.id in :ids and p.estado <> com.distribuidora.pedidos.EstadoPedido.CANCELADO
             order by p.id
@@ -51,4 +51,13 @@ public interface PedidoRepository extends JpaRepository<Pedido, Long> {
     /** Por pedido: cantidad de líneas y costo total (costo congelado × unidades). */
     @Query("select p.id, count(i), sum(i.costoUnitario * i.cantidadTotal) from Pedido p join p.items i where p.id in :ids group by p.id")
     List<Object[]> resumirItems(@Param("ids") List<Long> ids);
+
+    /** Costo real (el del remito) en las líneas de un ítem de lista, en los pedidos no cancelados. */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("""
+            update ItemPedido i set i.costoUnitario = :costo
+            where i.itemLista.id = :itemListaId
+              and i.pedido.id in (select p.id from Pedido p where p.estado <> com.distribuidora.pedidos.EstadoPedido.CANCELADO)
+            """)
+    void actualizarCostoDeItem(@Param("itemListaId") Long itemListaId, @Param("costo") java.math.BigDecimal costo);
 }

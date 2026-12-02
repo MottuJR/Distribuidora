@@ -2,6 +2,8 @@ package com.distribuidora.compras;
 
 import com.distribuidora.compras.dto.BultosRequest;
 import com.distribuidora.compras.dto.CompraResponse;
+import com.distribuidora.compras.dto.FaltanteRequest;
+import com.distribuidora.compras.dto.RecepcionRequest;
 import com.distribuidora.compras.dto.ItemCompraResponse;
 import com.distribuidora.compras.dto.ListaSemanaResponse;
 import com.distribuidora.core.auditoria.AccionAuditoria;
@@ -51,10 +53,17 @@ public class CompraService {
     private final UsuarioRepository usuarioRepository;
     private final AuditoriaService auditoriaService;
     private final StockService stockService;
+    private final RemitoPdf remitoPdf;
+    private final RemitoCompraRepository remitoRepository;
+    private final RemitoSinProductoRepository sinProductoRepository;
 
     public CompraService(CompraRepository compraRepository, ListaService listaService, PedidoService pedidoService,
                          ExcelCompra excelCompra, UsuarioRepository usuarioRepository, AuditoriaService auditoriaService,
-                         StockService stockService) {
+                         StockService stockService, RemitoPdf remitoPdf, RemitoCompraRepository remitoRepository,
+                         RemitoSinProductoRepository sinProductoRepository) {
+        this.remitoPdf = remitoPdf;
+        this.remitoRepository = remitoRepository;
+        this.sinProductoRepository = sinProductoRepository;
         this.compraRepository = compraRepository;
         this.listaService = listaService;
         this.pedidoService = pedidoService;
@@ -93,7 +102,8 @@ public class CompraService {
                 .map(c -> new CompraResponse(c.getId(), c.getProveedor().getId(), c.getProveedor().getNombre(),
                         c.getLista().getId(), c.getEstado(), c.getFecha(),
                         c.getUsuario() != null ? c.getUsuario().getNombre() : null, c.getFechaConfirmada(), false,
-                        c.getItems().stream().mapToLong(ItemCompra::getBultos).sum(), null, 0, 0, List.of()))
+                        c.getItems().stream().mapToLong(ItemCompra::getBultos).sum(), null, 0, 0, List.of(), c.getFechaRecibida(),
+                        c.getRemitoNumero(), c.getRemitoTotal(), false, false, null, 0, List.of(), List.of()))
                 .toList();
     }
 
@@ -161,21 +171,9 @@ public class CompraService {
         Compra compra = obtener(compraId);
         exigirBorrador(compra);
         compra.confirmar();
-        // Lo que se compra de más (bultos enteros menos lo pedido) queda en el depósito.
-        Map<Long, BultoConsolidado> pedidos = consolidado();
-        long aStock = 0;
-        for (ItemCompra ic : compra.getItems()) {
-            ItemLista item = ic.getItemLista();
-            BultoConsolidado b = pedidos.get(item.getId());
-            long sobrante = (long) ic.getBultos() * item.getUnidadesPorBulto() - (b != null ? b.unidadesPedidas() : 0);
-            if (sobrante > 0) {
-                stockService.ingresarDeCompra(item.getProducto(), (int) sobrante, item.getCostoUnitario(),
-                        item.getUnidadesPorBulto(), item.getPresentacion(), compraId, emailUsuario);
-                aStock += sobrante;
-            }
-        }
+        // El sobrante entra al depósito cuando llega la mercadería (recepción), no ahora.
         auditoriaService.registrar(emailUsuario, "Compra", compraId, AccionAuditoria.ACTUALIZAR,
-                "Compra a " + compra.getProveedor().getNombre() + " confirmada" + (aStock > 0 ? " (" + aStock + " u. al depósito)" : ""));
+                "Compra a " + compra.getProveedor().getNombre() + " confirmada");
         return detalle(compra);
     }
 
@@ -212,19 +210,16 @@ public class CompraService {
     }
 
     private CompraResponse detalle(Compra compra) {
-        Map<Long, BultoConsolidado> pedidos = consolidado();
-        Map<Long, List<LineaDeItem>> lineas = pedidoService.lineasDeItems(
-                        compra.getItems().stream().map(i -> i.getItemLista().getId()).toList())
-                .stream().collect(Collectors.groupingBy(LineaDeItem::itemListaId));
+        Map<Long, List<LineaDeItem>> lineas = lineas(compra);
 
         List<ItemCompraResponse> items = new ArrayList<>();
-        long totalBultos = 0, sobrante = 0, faltante = 0;
-        BigDecimal totalCosto = BigDecimal.ZERO;
+        long totalBultos = 0, sobrante = 0, faltante = 0, pendientes = 0;
+        boolean recepcion = false;
+        BigDecimal totalCosto = BigDecimal.ZERO, totalRecibido = BigDecimal.ZERO;
         for (ItemCompra ic : compra.getItems()) {
             ItemLista item = ic.getItemLista();
             int porBulto = item.getUnidadesPorBulto();
-            BultoConsolidado b = pedidos.get(item.getId());
-            long pedidas = b != null ? b.unidadesPedidas() : 0;
+            long pedidas = pedidas(lineas, item.getId());
             long compradas = (long) ic.getBultos() * porBulto;
             long diferencia = compradas - pedidas;
             BigDecimal costo = item.getCostoUnitario().multiply(BigDecimal.valueOf(compradas)).setScale(2, RoundingMode.HALF_UP);
@@ -232,15 +227,244 @@ public class CompraService {
             totalCosto = totalCosto.add(costo);
             if (diferencia > 0) sobrante += diferencia;
             if (diferencia < 0) faltante -= diferencia;
+            Recepcion r = recepcion(ic, pedidas);
+            if (ic.getUnidadesRecibidas() != null) {
+                recepcion = true;
+                if (r.falta() > 0 || (r.extra() > 0 && ic.getDestinoExtra() == null)) pendientes++;
+                totalRecibido = totalRecibido.add(ic.costoReal().multiply(BigDecimal.valueOf(r.pagadas())));
+            }
             items.add(new ItemCompraResponse(item.getId(), item.getProducto().getCodigoBarras(), item.getProducto().getNombre(),
                     item.getPresentacion(), item.getRubro(), porBulto, pedidas, sugeridos(pedidas, porBulto), ic.getBultos(),
-                    compradas, diferencia, item.getCostoUnitario(), costo, lineas.getOrDefault(item.getId(), List.of())));
+                    compradas, diferencia, item.getCostoUnitario(), costo, lineas.getOrDefault(item.getId(), List.of()),
+                    ic.getUnidadesRecibidas(), ic.getCostoRemito(), ic.getDestinoExtra(), r.falta(), r.extra(), r.aStock()));
         }
         items.sort(Comparator.comparing(ItemCompraResponse::nombre));
+        List<CompraResponse.SinProducto> sinProducto = sinProductoRepository.findByCompraIdOrderById(compra.getId()).stream()
+                .map(s -> new CompraResponse.SinProducto(s.getCodigos(), s.getDescripcion(), s.getUnidadesPorBulto(), s.getBultos(),
+                        s.getPrecioUnitario()))
+                .toList();
         return new CompraResponse(compra.getId(), compra.getProveedor().getId(), compra.getProveedor().getNombre(),
                 compra.getLista().getId(), compra.getEstado(), compra.getFecha(),
                 compra.getUsuario() != null ? compra.getUsuario().getNombre() : null, compra.getFechaConfirmada(),
-                listaService.archivo(compra.getLista().getId()).isPresent(), totalBultos, totalCosto, sobrante, faltante, items);
+                listaService.archivo(compra.getLista().getId()).isPresent(), totalBultos, totalCosto, sobrante, faltante, items,
+                compra.getFechaRecibida(), compra.getRemitoNumero(), compra.getRemitoTotal(),
+                remitoRepository.existsById(compra.getId()), recepcion, totalRecibido.setScale(2, RoundingMode.HALF_UP),
+                pendientes, sinProducto, pedidoService.faltantesDeCompra(compra.getId()));
+    }
+
+    /** Lo pedido por los clientes (sin cancelados), aunque la lista ya no sea la vigente. */
+    private Map<Long, List<LineaDeItem>> lineas(Compra compra) {
+        return pedidoService.lineasDeItems(compra.getItems().stream().map(i -> i.getItemLista().getId()).toList())
+                .stream().collect(Collectors.groupingBy(LineaDeItem::itemListaId));
+    }
+
+    private static long pedidas(Map<Long, List<LineaDeItem>> lineas, Long itemListaId) {
+        return lineas.getOrDefault(itemListaId, List.of()).stream().mapToLong(LineaDeItem::cantidadTotal).sum();
+    }
+
+    /**
+     * Cuentas de la recepción de un producto. falta: lo pedido por los clientes que no llegó.
+     * extra: lo que llegó por encima de lo comprado. devueltas: lo extra que se devuelve (nunca lo
+     * que necesitan los clientes). aStock: lo que queda en el depósito. pagadas: lo que se le paga.
+     */
+    private record Recepcion(long falta, long extra, long devueltas, long aStock, long pagadas) {
+    }
+
+    private static Recepcion recepcion(ItemCompra ic, long pedidas) {
+        if (ic.getUnidadesRecibidas() == null) return new Recepcion(0, 0, 0, 0, 0);
+        long recibidas = ic.getUnidadesRecibidas();
+        long compradas = (long) ic.getBultos() * ic.getItemLista().getUnidadesPorBulto();
+        long falta = Math.max(0, pedidas - recibidas);
+        long sobrante = Math.max(0, recibidas - pedidas);
+        long extra = Math.max(0, recibidas - compradas);
+        long devueltas = ic.getDestinoExtra() == DestinoExtra.DEVUELTO ? Math.min(extra, sobrante) : 0;
+        return new Recepcion(falta, extra, devueltas, sobrante - devueltas, recibidas - devueltas);
+    }
+
+    // ---------------------------------------------------------------- Recepción de la mercadería
+
+    /**
+     * Carga el remito en PDF del mayorista: lo que trae cada renglón se busca por código de barras
+     * en la lista de la compra. Lo que no viene en el remito queda como "no llegó" (0). Se puede
+     * volver a cargar (reemplaza lo anterior) mientras no se cierre la recepción.
+     */
+    @Transactional
+    public CompraResponse cargarRemito(Long compraId, String nombreArchivo, byte[] pdf, String emailUsuario) {
+        Compra compra = obtener(compraId);
+        exigirConfirmada(compra);
+        RemitoPdf.Remito remito = remitoPdf.leer(pdf);
+
+        Map<String, ItemLista> porCodigo = new HashMap<>();
+        for (ItemLista item : listaService.itemsDe(compra.getLista().getId())) {
+            porCodigo.putIfAbsent(RemitoPdf.sinCeros(item.getProducto().getCodigoBarras()), item);
+        }
+        Map<Long, ItemCompra> enCompra = compra.getItems().stream()
+                .collect(Collectors.toMap(i -> i.getItemLista().getId(), Function.identity()));
+        // Empieza de cero: lo agregado por un remito anterior y no comprado se quita.
+        compra.getItems().removeIf(i -> i.getBultos() == 0);
+        enCompra.values().removeIf(i -> i.getBultos() == 0);
+        compra.getItems().forEach(i -> { i.setUnidadesRecibidas(0); i.setCostoRemito(null); i.setDestinoExtra(null); });
+        sinProductoRepository.borrarDeCompra(compraId);
+
+        int encontrados = 0;
+        for (RemitoPdf.Renglon r : remito.renglones()) {
+            // Primero un código que esté en la compra; si no, cualquiera de la lista.
+            ItemLista item = r.codigos().stream().map(porCodigo::get)
+                    .filter(i -> i != null && enCompra.containsKey(i.getId())).findFirst()
+                    .orElseGet(() -> r.codigos().stream().map(porCodigo::get).filter(java.util.Objects::nonNull).findFirst().orElse(null));
+            if (item == null) {
+                sinProductoRepository.save(new RemitoSinProducto(compraId, String.join(" ", r.codigos()), r.descripcion(),
+                        r.unidadesPorBulto(), r.bultos(), r.precioUnitario()));
+                continue;
+            }
+            encontrados++;
+            ItemCompra ic = enCompra.get(item.getId());
+            if (ic == null) {
+                ic = new ItemCompra(compra, item, 0);
+                ic.setUnidadesRecibidas(0);
+                compra.getItems().add(ic);
+                enCompra.put(item.getId(), ic);
+            }
+            ic.setUnidadesRecibidas(ic.getUnidadesRecibidas() + r.bultos() * r.unidadesPorBulto());
+            ic.setCostoRemito(r.precioUnitario());
+        }
+        compra.datosRemito(remito.numero(), remito.importeTotal());
+        remitoRepository.findById(compraId).ifPresent(remitoRepository::delete);
+        remitoRepository.flush();
+        remitoRepository.save(new RemitoCompra(compraId, nombreArchivo, pdf));
+        auditoriaService.registrar(emailUsuario, "Compra", compraId, AccionAuditoria.ACTUALIZAR,
+                "Remito " + (remito.numero() != null ? "N° " + remito.numero() + " " : "") + "cargado: "
+                        + encontrados + " de " + remito.renglones().size() + " renglones encontrados en la lista");
+        return detalle(compra);
+    }
+
+    /** Sin remito en PDF: se empieza dando por hecho que llegó todo lo comprado, y se corrige a mano. */
+    @Transactional
+    public CompraResponse recibirAMano(Long compraId, String emailUsuario) {
+        Compra compra = obtener(compraId);
+        exigirConfirmada(compra);
+        for (ItemCompra ic : compra.getItems()) {
+            if (ic.getUnidadesRecibidas() == null) {
+                ic.setUnidadesRecibidas(ic.getBultos() * ic.getItemLista().getUnidadesPorBulto());
+            }
+        }
+        auditoriaService.registrar(emailUsuario, "Compra", compraId, AccionAuditoria.ACTUALIZAR, "Recepción empezada a mano");
+        return detalle(compra);
+    }
+
+    /** Correcciones: lo que llegó de cada producto, su precio y qué hacer con lo que vino de más. */
+    @Transactional
+    public CompraResponse actualizarRecepcion(Long compraId, RecepcionRequest request, String emailUsuario) {
+        Compra compra = obtener(compraId);
+        exigirConfirmada(compra);
+        Map<Long, ItemCompra> enCompra = compra.getItems().stream()
+                .collect(Collectors.toMap(i -> i.getItemLista().getId(), Function.identity()));
+        Map<Long, ItemLista> deLaLista = null;
+        for (RecepcionRequest.Item r : request.items()) {
+            ItemCompra ic = enCompra.get(r.itemListaId());
+            if (ic == null) {
+                if (deLaLista == null) {
+                    deLaLista = listaService.itemsDe(compra.getLista().getId()).stream()
+                            .collect(Collectors.toMap(ItemLista::getId, Function.identity()));
+                }
+                ItemLista item = deLaLista.get(r.itemListaId());
+                if (item == null) {
+                    throw new ValidacionNegocioException("El producto " + r.itemListaId() + " no es de la lista de esta compra");
+                }
+                ic = new ItemCompra(compra, item, 0);
+                compra.getItems().add(ic);
+                enCompra.put(item.getId(), ic);
+            }
+            ic.setUnidadesRecibidas(r.unidadesRecibidas());
+            if (r.costoUnitario() != null) ic.setCostoRemito(r.costoUnitario());
+            ic.setDestinoExtra(r.destinoExtra());
+        }
+        auditoriaService.registrar(emailUsuario, "Compra", compraId, AccionAuditoria.ACTUALIZAR,
+                "Recepción corregida: " + request.items().size() + " productos");
+        return detalle(compra);
+    }
+
+    /** Lo que no vino: el dueño elige a qué pedido sacárselo. */
+    @Transactional
+    public CompraResponse sacarFaltante(Long compraId, FaltanteRequest request, String emailUsuario) {
+        Compra compra = obtener(compraId);
+        exigirConfirmada(compra);
+        if (compra.getItems().stream().noneMatch(i -> i.getItemLista().getId().equals(request.itemListaId()))) {
+            throw new ValidacionNegocioException("Ese producto no es de esta compra");
+        }
+        pedidoService.sacarPorFaltante(request.pedidoId(), request.itemListaId(), request.unidades(), compraId, emailUsuario);
+        return detalle(compra);
+    }
+
+    @Transactional
+    public CompraResponse devolverFaltante(Long compraId, Long faltanteId, String emailUsuario) {
+        Compra compra = obtener(compraId);
+        exigirConfirmada(compra);
+        if (pedidoService.faltantesDeCompra(compraId).stream().noneMatch(f -> f.id().equals(faltanteId))) {
+            throw new RecursoNoEncontradoException("Ese faltante no es de esta compra");
+        }
+        pedidoService.devolverFaltante(faltanteId, emailUsuario);
+        return detalle(compra);
+    }
+
+    /**
+     * Cierra la recepción: todo lo pedido por los clientes tiene que haber llegado (o habérsele
+     * sacado a algún pedido) y lo que vino de más tiene que estar decidido. Lo que sobra entra al
+     * depósito con el costo del remito, y ese costo pasa a las líneas de los pedidos (ganancia real).
+     */
+    @Transactional
+    public CompraResponse cerrarRecepcion(Long compraId, String emailUsuario) {
+        Compra compra = obtener(compraId);
+        exigirConfirmada(compra);
+        if (compra.getItems().stream().allMatch(i -> i.getUnidadesRecibidas() == null)) {
+            throw new ValidacionNegocioException("Primero cargá el remito o lo que llegó");
+        }
+        Map<Long, List<LineaDeItem>> lineas = lineas(compra);
+        List<String> problemas = new ArrayList<>();
+        for (ItemCompra ic : compra.getItems()) {
+            if (ic.getUnidadesRecibidas() == null) ic.setUnidadesRecibidas(0);
+            Recepcion r = recepcion(ic, pedidas(lineas, ic.getItemLista().getId()));
+            String nombre = ic.getItemLista().getProducto().getNombre();
+            if (r.falta() > 0) problemas.add(nombre + ": faltan " + r.falta() + " u. para los clientes");
+            else if (r.extra() > 0 && ic.getDestinoExtra() == null) problemas.add(nombre + ": decidí qué hacer con lo que vino de más");
+        }
+        if (!problemas.isEmpty()) {
+            throw new ValidacionNegocioException("Falta resolver " + problemas.size() + " productos. "
+                    + String.join("; ", problemas.subList(0, Math.min(3, problemas.size()))));
+        }
+        long aStock = 0;
+        for (ItemCompra ic : compra.getItems()) {
+            ItemLista item = ic.getItemLista();
+            Recepcion r = recepcion(ic, pedidas(lineas, item.getId()));
+            if (r.aStock() > 0) {
+                stockService.ingresarDeCompra(item.getProducto(), (int) r.aStock(), ic.costoReal(), item.getUnidadesPorBulto(),
+                        item.getPresentacion(), compraId, emailUsuario);
+                aStock += r.aStock();
+            }
+            if (ic.getCostoRemito() != null && ic.getCostoRemito().compareTo(item.getCostoUnitario()) != 0) {
+                pedidoService.actualizarCostoDeItem(item.getId(), ic.getCostoRemito());
+            }
+        }
+        compra.recibir();
+        auditoriaService.registrar(emailUsuario, "Compra", compraId, AccionAuditoria.ACTUALIZAR,
+                "Mercadería de " + compra.getProveedor().getNombre() + " recibida" + (aStock > 0 ? " (" + aStock + " u. al depósito)" : ""));
+        return detalle(compra);
+    }
+
+    @Transactional(readOnly = true)
+    public ArchivoCompra remito(Long compraId) {
+        RemitoCompra r = remitoRepository.findById(compraId)
+                .orElseThrow(() -> new RecursoNoEncontradoException("Esta compra no tiene remito cargado"));
+        return new ArchivoCompra(r.getNombre() != null ? r.getNombre() : "remito.pdf", r.getDatos());
+    }
+
+    private static void exigirConfirmada(Compra compra) {
+        if (compra.getEstado() == EstadoCompra.BORRADOR) {
+            throw new ConflictoException("Primero confirmá la compra");
+        }
+        if (compra.getEstado() == EstadoCompra.RECIBIDA) {
+            throw new ConflictoException("La mercadería de esta compra ya se recibió");
+        }
     }
 
     private Map<Long, BultoConsolidado> consolidado() {

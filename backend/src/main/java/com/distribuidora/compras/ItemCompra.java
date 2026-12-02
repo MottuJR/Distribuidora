@@ -31,6 +31,18 @@ public class ItemCompra {
     @Column(nullable = false)
     private int bultos;
 
+    /** Lo que llegó (null = todavía no se recibió). */
+    @Column(name = "unidades_recibidas")
+    private Integer unidadesRecibidas;
+
+    /** Precio por unidad del remito del mayorista (null = el de la lista). */
+    @Column(name = "costo_remito", precision = 14, scale = 4)
+    private java.math.BigDecimal costoRemito;
+
+    @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.STRING)
+    @Column(name = "destino_extra", length = 20)
+    private DestinoExtra destinoExtra;
+
     protected ItemCompra() {
     }
 
@@ -45,4 +57,15 @@ public class ItemCompra {
     public ItemLista getItemLista() { return itemLista; }
     public int getBultos() { return bultos; }
     public void setBultos(int bultos) { this.bultos = bultos; }
+    public Integer getUnidadesRecibidas() { return unidadesRecibidas; }
+    public void setUnidadesRecibidas(Integer unidadesRecibidas) { this.unidadesRecibidas = unidadesRecibidas; }
+    public java.math.BigDecimal getCostoRemito() { return costoRemito; }
+    public void setCostoRemito(java.math.BigDecimal costoRemito) { this.costoRemito = costoRemito; }
+    public DestinoExtra getDestinoExtra() { return destinoExtra; }
+    public void setDestinoExtra(DestinoExtra destinoExtra) { this.destinoExtra = destinoExtra; }
+
+    /** Costo real por unidad: el del remito si se cargó, si no el de la lista. */
+    public java.math.BigDecimal costoReal() {
+        return costoRemito != null ? costoRemito : itemLista.getCostoUnitario();
+    }
 }

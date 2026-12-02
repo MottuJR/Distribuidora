@@ -53,6 +53,15 @@ public class Compra {
     @Column(name = "fecha_confirmada")
     private Instant fechaConfirmada;
 
+    @Column(name = "fecha_recibida")
+    private Instant fechaRecibida;
+
+    @Column(name = "remito_numero", length = 50)
+    private String remitoNumero;
+
+    @Column(name = "remito_total", precision = 14, scale = 2)
+    private java.math.BigDecimal remitoTotal;
+
     @OneToMany(mappedBy = "compra", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<ItemCompra> items = new ArrayList<>();
 
@@ -63,6 +72,16 @@ public class Compra {
         this.lista = lista;
         this.proveedor = lista.getProveedor();
         this.usuario = usuario;
+    }
+
+    public void recibir() {
+        this.estado = EstadoCompra.RECIBIDA;
+        this.fechaRecibida = Instant.now();
+    }
+
+    public void datosRemito(String numero, java.math.BigDecimal total) {
+        this.remitoNumero = numero;
+        this.remitoTotal = total;
     }
 
     public void confirmar() {
@@ -77,5 +96,8 @@ public class Compra {
     public Instant getFecha() { return fecha; }
     public Usuario getUsuario() { return usuario; }
     public Instant getFechaConfirmada() { return fechaConfirmada; }
+    public Instant getFechaRecibida() { return fechaRecibida; }
+    public String getRemitoNumero() { return remitoNumero; }
+    public java.math.BigDecimal getRemitoTotal() { return remitoTotal; }
     public List<ItemCompra> getItems() { return items; }
 }

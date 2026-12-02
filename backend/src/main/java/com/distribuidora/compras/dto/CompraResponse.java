@@ -1,11 +1,17 @@
 package com.distribuidora.compras.dto;
 
 import com.distribuidora.compras.EstadoCompra;
+import com.distribuidora.pedidos.dto.FaltanteResponse;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
+/**
+ * Recepción: recepcionIniciada cuando se cargó el remito (o se empezó a mano). pendientes = productos
+ * con faltante sin resolver o con extra sin decidir; con 0 se puede cerrar la recepción.
+ * totalRecibido = lo que se le debe al mayorista (lo recibido menos lo devuelto, al precio del remito).
+ */
 public record CompraResponse(
         Long id,
         Long proveedorId,
@@ -20,6 +26,19 @@ public record CompraResponse(
         BigDecimal totalCosto,
         long unidadesSobrantes,
         long unidadesFaltantes,
-        List<ItemCompraResponse> items
+        List<ItemCompraResponse> items,
+        Instant fechaRecibida,
+        String remitoNumero,
+        BigDecimal remitoTotal,
+        boolean tieneRemitoPdf,
+        boolean recepcionIniciada,
+        BigDecimal totalRecibido,
+        long pendientes,
+        List<SinProducto> sinProducto,
+        List<FaltanteResponse> faltantes
 ) {
+
+    /** Renglón del remito que no está en la lista del proveedor. */
+    public record SinProducto(String codigos, String descripcion, int unidadesPorBulto, int bultos, BigDecimal precioUnitario) {
+    }
 }

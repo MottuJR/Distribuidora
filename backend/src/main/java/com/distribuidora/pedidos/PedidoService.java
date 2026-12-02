@@ -14,6 +14,7 @@ import com.distribuidora.core.util.RangoFechas;
 import com.distribuidora.listas.ListaService;
 import com.distribuidora.listas.Oferta;
 import com.distribuidora.pedidos.dto.BultoConsolidado;
+import com.distribuidora.pedidos.dto.FaltanteResponse;
 import com.distribuidora.pedidos.dto.ItemPedidoRequest;
 import com.distribuidora.pedidos.dto.PedidoRequest;
 import com.distribuidora.pedidos.dto.PedidoResponse;
@@ -43,10 +44,12 @@ public class PedidoService {
     private final UsuarioRepository usuarioRepository;
     private final AuditoriaService auditoriaService;
     private final StockService stockService;
+    private final FaltantePedidoRepository faltanteRepository;
 
     public PedidoService(PedidoRepository pedidoRepository, ClienteService clienteService, ListaService listaService,
                          UsuarioRepository usuarioRepository, AuditoriaService auditoriaService,
-                         StockService stockService) {
+                         StockService stockService, FaltantePedidoRepository faltanteRepository) {
+        this.faltanteRepository = faltanteRepository;
         this.pedidoRepository = pedidoRepository;
         this.clienteService = clienteService;
         this.listaService = listaService;
@@ -84,7 +87,7 @@ public class PedidoService {
     public PedidoResponse detalle(Long id, String emailUsuario) {
         Pedido pedido = obtener(id);
         verificarAcceso(pedido, usuario(emailUsuario));
-        return PedidoResponse.detalle(pedido);
+        return PedidoResponse.detalle(pedido, faltanteRepository.findDePedido(id).stream().map(FaltanteResponse::from).toList());
     }
 
     @Transactional
@@ -170,6 +173,79 @@ public class PedidoService {
                 })
                 .sorted(java.util.Comparator.comparing(BultoConsolidado::nombre))
                 .toList();
+    }
+
+    /**
+     * El mayorista no entregó todo: se le sacan unidades a la línea de un pedido pendiente y queda
+     * anotado como faltante ("no vino"). Si la línea queda en 0 se quita del pedido.
+     */
+    @Transactional
+    public FaltanteResponse sacarPorFaltante(Long pedidoId, Long itemListaId, int unidades, Long compraId, String emailUsuario) {
+        if (unidades <= 0) {
+            throw new ValidacionNegocioException("Indicá cuántas unidades se le sacan");
+        }
+        Pedido pedido = obtener(pedidoId);
+        if (pedido.getEstado() != EstadoPedido.PENDIENTE) {
+            throw new ConflictoException("El pedido N° " + pedidoId + " ya está " + pedido.getEstado().name().toLowerCase()
+                    + ": no se le puede sacar mercadería");
+        }
+        ItemPedido linea = pedido.getItems().stream()
+                .filter(i -> !i.isDesdeStock() && i.getItemLista().getId().equals(itemListaId))
+                .findFirst()
+                .orElseThrow(() -> new ValidacionNegocioException("El pedido N° " + pedidoId + " no tiene ese producto"));
+        if (unidades > linea.getCantidadTotal()) {
+            throw new ValidacionNegocioException("El pedido N° " + pedidoId + " tiene " + linea.getCantidadTotal()
+                    + " u. de " + linea.getDescripcion());
+        }
+        Usuario usuario = usuario(emailUsuario);
+        FaltantePedido faltante = faltanteRepository.findDe(pedidoId, itemListaId, compraId)
+                .map(f -> { f.sumar(unidades); return f; })
+                .orElseGet(() -> new FaltantePedido(linea, unidades, compraId, usuario));
+        faltante = faltanteRepository.save(faltante);
+        int quedan = linea.getCantidadTotal() - unidades;
+        if (quedan == 0) pedido.getItems().remove(linea);
+        else linea.setCantidadTotal(quedan);
+        pedido.recalcularTotal();
+        auditoriaService.registrar(emailUsuario, "Pedido", pedidoId, AccionAuditoria.ACTUALIZAR,
+                "No vino del mayorista: se sacaron " + unidades + " u. de " + linea.getDescripcion() + " (total $" + pedido.getTotal() + ")");
+        return FaltanteResponse.from(faltante);
+    }
+
+    /** Fue un error: las unidades vuelven al pedido con el precio que se había tomado. */
+    @Transactional
+    public void devolverFaltante(Long faltanteId, String emailUsuario) {
+        FaltantePedido faltante = faltanteRepository.findById(faltanteId)
+                .orElseThrow(() -> new RecursoNoEncontradoException("Faltante no encontrado: " + faltanteId));
+        Pedido pedido = obtener(faltante.getPedido().getId());
+        exigirPendiente(pedido);
+        ItemPedido linea = pedido.getItems().stream()
+                .filter(i -> !i.isDesdeStock() && i.getItemLista().getId().equals(faltante.getItemLista().getId()))
+                .findFirst()
+                .orElseGet(() -> {
+                    ItemPedido nueva = new ItemPedido(pedido, faltante.getItemLista(), faltante.getPrecioUnitario());
+                    nueva.setCostoUnitario(faltante.getCostoUnitario());
+                    pedido.getItems().add(nueva);
+                    return nueva;
+                });
+        linea.setCantidadTotal(linea.getCantidadTotal() + faltante.getUnidades());
+        pedido.recalcularTotal();
+        faltanteRepository.delete(faltante);
+        auditoriaService.registrar(emailUsuario, "Pedido", pedido.getId(), AccionAuditoria.ACTUALIZAR,
+                "Se devolvieron " + faltante.getUnidades() + " u. de " + faltante.getDescripcion() + " (total $" + pedido.getTotal() + ")");
+    }
+
+    @Transactional(readOnly = true)
+    public List<FaltanteResponse> faltantesDeCompra(Long compraId) {
+        return faltanteRepository.findDeCompra(compraId).stream().map(FaltanteResponse::from).toList();
+    }
+
+    /**
+     * Al recibir la mercadería, el costo real es el del remito del mayorista: se actualiza en las
+     * líneas de los pedidos (para la ganancia). Al cliente se le respeta el precio que se le tomó.
+     */
+    @Transactional
+    public void actualizarCostoDeItem(Long itemListaId, BigDecimal costoUnitario) {
+        pedidoRepository.actualizarCostoDeItem(itemListaId, costoUnitario);
     }
 
     /** Para compras: en qué pedidos está cada ítem (para ver a quién afecta comprar de menos). */

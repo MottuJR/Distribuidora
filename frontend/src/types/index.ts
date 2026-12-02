@@ -216,6 +216,8 @@ export interface Pedido {
   costoTotal: number | null;
   cantidadItems: number;
   items: ItemPedido[];
+  /** Lo que no vino del mayorista y se sacó del pedido (solo en el detalle). */
+  faltantes: Faltante[];
 }
 
 export interface CuentaDestino {
@@ -293,7 +295,8 @@ export interface BultoConsolidado {
   pedidosCerrados: boolean;
 }
 
-export type EstadoCompra = 'BORRADOR' | 'CONFIRMADA';
+export type EstadoCompra = 'BORRADOR' | 'CONFIRMADA' | 'RECIBIDA';
+export type DestinoExtra = 'STOCK' | 'DEVUELTO';
 
 export interface ListaSemana {
   proveedorId: number;
@@ -313,6 +316,8 @@ export interface LineaDeItem {
   pedidoId: number;
   clienteNombre: string;
   cantidadTotal: number;
+  estado: EstadoPedido;
+  fecha: string;
 }
 
 /** diferencia = compradas - pedidas: > 0 sobra (va a stock), < 0 falta (hay que bajar pedidos). */
@@ -331,6 +336,16 @@ export interface ItemCompra {
   costoUnitario: number;
   costoTotal: number;
   pedidos: LineaDeItem[];
+  /** null = todavía no se cargó lo que llegó. */
+  unidadesRecibidas: number | null;
+  /** Precio por unidad del remito (null = el de la lista). */
+  costoRemito: number | null;
+  destinoExtra: DestinoExtra | null;
+  /** Lo pedido por los clientes que no llegó (hay que sacárselo a algún pedido). */
+  faltaParaClientes: number;
+  /** Lo que llegó por encima de lo comprado. */
+  extra: number;
+  aStock: number;
 }
 
 export interface Compra {
@@ -348,6 +363,38 @@ export interface Compra {
   unidadesSobrantes: number;
   unidadesFaltantes: number;
   items: ItemCompra[];
+  fechaRecibida: string | null;
+  remitoNumero: string | null;
+  remitoTotal: number | null;
+  tieneRemitoPdf: boolean;
+  recepcionIniciada: boolean;
+  totalRecibido: number | null;
+  /** Productos que faltan resolver para cerrar la recepción. */
+  pendientes: number;
+  sinProducto: RemitoSinProducto[];
+  faltantes: Faltante[];
+}
+
+/** Renglón del remito que no está en la lista del proveedor. */
+export interface RemitoSinProducto {
+  codigos: string;
+  descripcion: string;
+  unidadesPorBulto: number;
+  bultos: number;
+  precioUnitario: number;
+}
+
+/** Lo que se le sacó a un pedido porque el mayorista no lo entregó. */
+export interface Faltante {
+  id: number;
+  pedidoId: number;
+  clienteNombre: string;
+  itemListaId: number;
+  descripcion: string;
+  presentacion: string | null;
+  unidades: number;
+  precioUnitario: number;
+  subtotal: number;
 }
 
 /** Producto en el depósito propio. Costos en null para el vendedor. */

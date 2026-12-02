@@ -10,6 +10,7 @@ import { actualizarBultos, confirmarCompra, descargarExcelCompra, obtenerCompra,
 import { mensajeDeError } from '../api/client';
 import type { Compra, ItemCompra } from '../types';
 import { formatearFecha, formatearPesos } from '../utils/formato';
+import { RecepcionCompra } from '../components/RecepcionCompra';
 
 /** Diferencia entre lo que se compra y lo pedido, con los bultos que está editando el usuario. */
 function Diferencia({ valor }: { valor: number }) {
@@ -126,7 +127,9 @@ export function CompraPage() {
           title={`Compra N° ${compra.id} — ${compra.proveedorNombre}`}
           extra={
             <Space wrap>
-              {compra.estado === 'CONFIRMADA' ? (
+              {compra.estado === 'RECIBIDA' ? (
+                <Tag color="blue">Recibida {formatearFecha(compra.fechaRecibida)}</Tag>
+              ) : compra.estado === 'CONFIRMADA' ? (
                 <Tag color="green">Confirmada {formatearFecha(compra.fechaConfirmada)}</Tag>
               ) : (
                 <Tag color="orange">Borrador · pedidos cerrados</Tag>
@@ -170,7 +173,10 @@ export function CompraPage() {
           )}
         </Card>
 
-        <Card
+        {compra.estado !== 'BORRADOR' && <RecepcionCompra compra={compra} onCambio={aplicar} />}
+
+        {/* Con la recepción empezada, lo que importa está arriba. */}
+        {!compra.recepcionIniciada && <Card
           title={`Productos (${filas.length})`}
           extra={<Checkbox checked={soloDiferencias} onChange={(e) => setSoloDiferencias(e.target.checked)}>Solo los que sobran o faltan</Checkbox>}
         >
@@ -194,7 +200,7 @@ export function CompraPage() {
               ),
             }}
           />
-        </Card>
+        </Card>}
       </Flex>
     </AppLayout>
   );

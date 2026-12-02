@@ -482,6 +482,11 @@ export function PedidoFormPage() {
             <Input placeholder="Observaciones (opcional)" style={{ flex: 1, minWidth: 240 }} value={observaciones}
               maxLength={500} disabled={!editable} onChange={(e) => setObservaciones(e.target.value)} />
           </Flex>
+          {pedido && pedido.faltantes.length > 0 && (
+            <Alert type="warning" showIcon style={{ marginTop: 12 }}
+              title="El proveedor no entregó todo: se sacó del pedido"
+              description={pedido.faltantes.map((f) => `${f.descripcion} × ${f.unidades} u. (−${formatearPesos(f.subtotal)})`).join(' · ')} />
+          )}
         </Card>
 
         {editable && (
