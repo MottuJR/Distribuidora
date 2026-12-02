@@ -5,6 +5,7 @@ import type { ColumnsType } from 'antd/es/table';
 import dayjs, { type Dayjs } from 'dayjs';
 import { Link, useNavigate } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
+import { CobroModal } from '../components/CobroModal';
 import { buscarPedidos, cancelarPedido, entregarPedido } from '../api/pedidos';
 import { listarClientes } from '../api/clientes';
 import { mensajeDeError } from '../api/client';
@@ -41,15 +42,20 @@ export function PedidosPage() {
     listarClientes().then(setClientes).catch(() => undefined);
   }, []);
 
-  async function accion(fn: (id: number) => Promise<Pedido>, id: number, ok: string) {
+  async function accion(fn: (id: number) => Promise<Pedido>, id: number, ok: string): Promise<boolean> {
     try {
       await fn(id);
       message.success(ok);
       cargar();
+      return true;
     } catch (err) {
       message.error(mensajeDeError(err, 'No se pudo actualizar el pedido'));
+      return false;
     }
   }
+
+  // Al entregar se ofrece cobrar en el momento; si no, queda en la cuenta corriente.
+  const [cobrando, setCobrando] = useState<Pedido | null>(null);
 
   const total = pedidos.filter((p) => p.estado !== 'CANCELADO').reduce((s, p) => s + p.total, 0);
 
@@ -78,8 +84,11 @@ export function PedidosPage() {
           </Tooltip>
           {p.estado === 'PENDIENTE' && puedeTomar && (
             <>
-              <Popconfirm title="¿Marcar como entregado?" okText="Entregado" cancelText="Volver"
-                onConfirm={() => accion(entregarPedido, p.id, 'Pedido entregado')}>
+              <Popconfirm title="¿Marcar como entregado?" description="Después podés registrar el cobro."
+                okText="Entregado" cancelText="Volver"
+                onConfirm={async () => {
+                  if (await accion(entregarPedido, p.id, 'Pedido entregado')) setCobrando(p);
+                }}>
                 <Tooltip title="Entregado"><Button type="text" icon={<CheckOutlined />} /></Tooltip>
               </Popconfirm>
               <Popconfirm title="¿Cancelar el pedido?" okText="Cancelar pedido" cancelText="Volver" okButtonProps={{ danger: true }}
@@ -118,6 +127,16 @@ export function PedidosPage() {
         </Flex>
         <Table columns={columnas} dataSource={pedidos} rowKey="id" loading={cargando} pagination={{ pageSize: 50 }} />
       </Card>
+      <CobroModal
+        abierto={cobrando != null}
+        cliente={cobrando && { id: cobrando.clienteId, nombre: cobrando.clienteNombre }}
+        pedidoId={cobrando?.id}
+        montoSugerido={cobrando?.total}
+        titulo={cobrando ? `Cobrar pedido N° ${cobrando.id} — ${cobrando.clienteNombre}` : undefined}
+        textoCancelar="No cobra ahora (queda a cuenta)"
+        onCerrar={() => setCobrando(null)}
+        onCobrado={() => setCobrando(null)}
+      />
     </AppLayout>
   );
 }

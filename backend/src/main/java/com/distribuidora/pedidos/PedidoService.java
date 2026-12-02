@@ -127,6 +127,36 @@ public class PedidoService {
         return PedidoResponse.detalle(pedido);
     }
 
+    /** Para cuenta corriente: total entregado (lo que se le vendió) por cliente. */
+    @Transactional(readOnly = true)
+    public Map<Long, java.math.BigDecimal> totalEntregadoPorCliente() {
+        Map<Long, java.math.BigDecimal> totales = new HashMap<>();
+        for (Object[] fila : pedidoRepository.totalEntregadoPorCliente()) {
+            totales.put((Long) fila[0], (java.math.BigDecimal) fila[1]);
+        }
+        return totales;
+    }
+
+    /** Para cuenta corriente: los pedidos entregados de un cliente (son los que generan deuda). */
+    @Transactional(readOnly = true)
+    public List<Pedido> entregadosDeCliente(Long clienteId) {
+        return pedidoRepository.entregadosDeCliente(clienteId);
+    }
+
+    /** Para cobros: el pedido, verificando que sea de ese cliente y no esté cancelado. */
+    @Transactional(readOnly = true)
+    public Pedido paraCobrar(Long pedidoId, Long clienteId) {
+        Pedido pedido = pedidoRepository.findById(pedidoId)
+                .orElseThrow(() -> new RecursoNoEncontradoException("Pedido no encontrado: " + pedidoId));
+        if (!pedido.getCliente().getId().equals(clienteId)) {
+            throw new ValidacionNegocioException("El pedido " + pedidoId + " es de otro cliente");
+        }
+        if (pedido.getEstado() == EstadoPedido.CANCELADO) {
+            throw new ValidacionNegocioException("El pedido " + pedidoId + " está cancelado");
+        }
+        return pedido;
+    }
+
     private void aplicarItems(Pedido pedido, List<ItemPedidoRequest> pedidos) {
         Set<Long> ids = new HashSet<>();
         for (ItemPedidoRequest r : pedidos) {

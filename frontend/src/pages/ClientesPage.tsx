@@ -1,55 +1,85 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, Card, Drawer, Flex, Form, Input, Modal, Space, Switch, Table, Tag, Tooltip, Typography, message } from 'antd';
-import { EditOutlined, HistoryOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
-import { useNavigate } from 'react-router-dom';
-import { buscarPedidos } from '../api/pedidos';
-import { formatearFecha, formatearPesos } from '../utils/formato';
+import {
+  Button, Card, Checkbox, Drawer, Flex, Form, Input, Modal, Space, Statistic, Switch, Table, Tabs, Tag, Tooltip, Typography,
+  message,
+} from 'antd';
+import { DollarOutlined, EditOutlined, PlusOutlined, ProfileOutlined, SearchOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
+import { useNavigate } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
+import { CobroModal } from '../components/CobroModal';
 import { actualizarCliente, crearCliente, listarClientes, type ClientePayload } from '../api/clientes';
+import { buscarPedidos } from '../api/pedidos';
+import { cuentaCorriente, saldosClientes } from '../api/cobros';
 import { mensajeDeError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { ESTADOS_PEDIDO, type Cliente, type EstadoPedido, type Pedido } from '../types';
-import { normalizar } from '../utils/formato';
+import { ESTADOS_PEDIDO, type Cliente, type CuentaCorriente, type EstadoPedido, type Pedido } from '../types';
+import { formatearFecha, formatearPesos, normalizar } from '../utils/formato';
+
+/** Saldo con color: rojo si debe, verde si tiene a favor. */
+function Saldo({ valor }: { valor: number }) {
+  if (Math.abs(valor) < 0.005) return <Typography.Text type="secondary">$ 0</Typography.Text>;
+  return valor > 0 ? (
+    <Typography.Text type="danger">Debe {formatearPesos(valor)}</Typography.Text>
+  ) : (
+    <Typography.Text type="success">A favor {formatearPesos(-valor)}</Typography.Text>
+  );
+}
 
 export function ClientesPage() {
   const { hasRole } = useAuth();
   const puedeEditar = hasRole('DUENO', 'VENDEDOR');
+  const navigate = useNavigate();
   const [clientes, setClientes] = useState<Cliente[]>([]);
+  const [saldos, setSaldos] = useState<Map<number, number>>(new Map());
   const [cargando, setCargando] = useState(true);
   const [busqueda, setBusqueda] = useState('');
+  const [soloDeudores, setSoloDeudores] = useState(false);
   const [editando, setEditando] = useState<Cliente | null>(null);
   const [modalAbierto, setModalAbierto] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [form] = Form.useForm<ClientePayload>();
-  const navigate = useNavigate();
-  const [historialDe, setHistorialDe] = useState<Cliente | null>(null);
-  const [historial, setHistorial] = useState<Pedido[] | null>(null);
 
-  function verHistorial(cliente: Cliente) {
-    setHistorialDe(cliente);
-    setHistorial(null);
-    buscarPedidos({ clienteId: cliente.id })
-      .then(setHistorial)
-      .catch((err) => message.error(mensajeDeError(err, 'No se pudo cargar el historial')));
-  }
+  // Ficha del cliente: cuenta corriente + pedidos.
+  const [ficha, setFicha] = useState<Cliente | null>(null);
+  const [cuenta, setCuenta] = useState<CuentaCorriente | null>(null);
+  const [pedidos, setPedidos] = useState<Pedido[] | null>(null);
+  const [cobrando, setCobrando] = useState(false);
 
   const cargar = useCallback(() => {
-    listarClientes()
-      .then(setClientes)
+    Promise.all([listarClientes(), saldosClientes()])
+      .then(([cs, ss]) => {
+        setClientes(cs);
+        setSaldos(new Map(ss.map((s) => [s.clienteId, s.saldo])));
+      })
       .catch((err) => message.error(mensajeDeError(err, 'No se pudieron cargar los clientes')))
       .finally(() => setCargando(false));
   }, []);
 
   useEffect(cargar, [cargar]);
 
+  const cargarFicha = useCallback((cliente: Cliente) => {
+    setCuenta(null);
+    setPedidos(null);
+    cuentaCorriente(cliente.id).then(setCuenta).catch((err) => message.error(mensajeDeError(err, 'No se pudo cargar la cuenta')));
+    buscarPedidos({ clienteId: cliente.id }).then(setPedidos).catch(() => setPedidos([]));
+  }, []);
+
+  function abrirFicha(cliente: Cliente) {
+    setFicha(cliente);
+    cargarFicha(cliente);
+  }
+
   const filtrados = useMemo(() => {
     const texto = normalizar(busqueda.trim());
-    if (!texto) return clientes;
-    return clientes.filter((c) =>
-      [c.nombre, c.direccion, c.localidad, c.telefono].some((v) => v && normalizar(v).includes(texto)),
+    return clientes.filter(
+      (c) =>
+        (!soloDeudores || (saldos.get(c.id) ?? 0) > 0.005) &&
+        (!texto || [c.nombre, c.direccion, c.localidad, c.telefono].some((v) => v && normalizar(v).includes(texto))),
     );
-  }, [clientes, busqueda]);
+  }, [clientes, saldos, busqueda, soloDeudores]);
+
+  const totalDeuda = [...saldos.values()].filter((s) => s > 0).reduce((a, b) => a + b, 0);
 
   function abrir(cliente: Cliente | null) {
     setEditando(cliente);
@@ -62,11 +92,8 @@ export function ClientesPage() {
     const values = await form.validateFields();
     setGuardando(true);
     try {
-      if (editando) {
-        await actualizarCliente(editando.id, values);
-      } else {
-        await crearCliente(values);
-      }
+      if (editando) await actualizarCliente(editando.id, values);
+      else await crearCliente(values);
       message.success('Cliente guardado');
       setModalAbierto(false);
       cargar();
@@ -80,10 +107,12 @@ export function ClientesPage() {
   const columnas: ColumnsType<Cliente> = [
     { title: 'Nombre', dataIndex: 'nombre' },
     { title: 'Teléfono', dataIndex: 'telefono', render: (v) => v ?? '—' },
+    { title: 'Dirección', dataIndex: 'direccion', render: (v, c) => [v, c.localidad].filter(Boolean).join(', ') || '—' },
     {
-      title: 'Dirección',
-      dataIndex: 'direccion',
-      render: (v, c) => [v, c.localidad].filter(Boolean).join(', ') || '—',
+      title: 'Cuenta corriente',
+      align: 'right',
+      sorter: (a, b) => (saldos.get(a.id) ?? 0) - (saldos.get(b.id) ?? 0),
+      render: (_, c) => <Saldo valor={saldos.get(c.id) ?? 0} />,
     },
     {
       title: 'Estado',
@@ -94,8 +123,8 @@ export function ClientesPage() {
       width: 100,
       render: (_, c) => (
         <Space size={0}>
-          <Tooltip title="Historial de pedidos">
-            <Button type="text" icon={<HistoryOutlined />} onClick={() => verHistorial(c)} />
+          <Tooltip title="Cuenta corriente y pedidos">
+            <Button type="text" icon={<ProfileOutlined />} onClick={() => abrirFicha(c)} />
           </Tooltip>
           {puedeEditar && <Button type="text" icon={<EditOutlined />} onClick={() => abrir(c)} />}
         </Space>
@@ -108,38 +137,86 @@ export function ClientesPage() {
       <Card
         title="Clientes"
         extra={
-          <Flex gap={8}>
-            <Input allowClear prefix={<SearchOutlined />} placeholder="Buscar por nombre, dirección o teléfono"
-              style={{ width: 300 }} value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+          <Flex gap={8} align="center">
+            <Typography.Text type="secondary">Deuda total: {formatearPesos(totalDeuda)}</Typography.Text>
             {puedeEditar && (
-              <Button type="primary" icon={<PlusOutlined />} onClick={() => abrir(null)}>
-                Nuevo cliente
-              </Button>
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => abrir(null)}>Nuevo cliente</Button>
             )}
           </Flex>
         }
       >
-        <Table columns={columnas} dataSource={filtrados} rowKey="id" loading={cargando}
-          pagination={{ pageSize: 50 }} />
+        <Flex gap={12} align="center" style={{ marginBottom: 16 }}>
+          <Input allowClear prefix={<SearchOutlined />} placeholder="Buscar por nombre, dirección o teléfono"
+            style={{ width: 320 }} value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+          <Checkbox checked={soloDeudores} onChange={(e) => setSoloDeudores(e.target.checked)}>Solo los que deben</Checkbox>
+        </Flex>
+        <Table columns={columnas} dataSource={filtrados} rowKey="id" loading={cargando} pagination={{ pageSize: 50 }} />
       </Card>
 
-      <Drawer size={720} open={historialDe != null} onClose={() => setHistorialDe(null)}
-        title={historialDe && `Pedidos de ${historialDe.nombre}`}>
-        <Table size="small" rowKey="id" loading={historial == null} dataSource={historial ?? []}
-          pagination={{ pageSize: 20 }}
-          onRow={(p) => ({ onClick: () => navigate(`/pedidos/${p.id}`), style: { cursor: 'pointer' } })}
-          columns={[
-            { title: 'N°', dataIndex: 'id', width: 70 },
-            { title: 'Fecha', dataIndex: 'fecha', render: formatearFecha },
-            { title: 'Vendedor', dataIndex: 'vendedorNombre' },
-            { title: 'Total', dataIndex: 'total', align: 'right', render: formatearPesos },
+      <Drawer size={760} open={ficha != null} onClose={() => setFicha(null)} title={ficha?.nombre}
+        extra={puedeEditar && (
+          <Button type="primary" icon={<DollarOutlined />} onClick={() => setCobrando(true)}>Registrar cobro</Button>
+        )}>
+        {cuenta && (
+          <Flex gap={40} style={{ marginBottom: 16 }}>
+            <Statistic title="Saldo" valueRender={() => <Saldo valor={cuenta.saldo.saldo} />} />
+            <Statistic title="Entregado" value={formatearPesos(cuenta.saldo.totalEntregado)} />
+            <Statistic title="Cobrado" value={formatearPesos(cuenta.saldo.totalCobrado)} />
+          </Flex>
+        )}
+        <Tabs
+          items={[
             {
-              title: 'Estado',
-              dataIndex: 'estado',
-              render: (e: EstadoPedido) => <Tag color={ESTADOS_PEDIDO[e].color}>{ESTADOS_PEDIDO[e].label}</Tag>,
+              key: 'cuenta',
+              label: 'Cuenta corriente',
+              children: (
+                <Table size="small" rowKey={(m) => m.tipo + m.referenciaId} loading={cuenta == null}
+                  dataSource={cuenta?.movimientos ?? []} pagination={{ pageSize: 20 }}
+                  locale={{ emptyText: 'Sin movimientos' }}
+                  columns={[
+                    { title: 'Fecha', dataIndex: 'fecha', render: formatearFecha },
+                    { title: 'Movimiento', dataIndex: 'descripcion' },
+                    { title: 'Debe', dataIndex: 'debe', align: 'right', render: (v: number) => (v ? formatearPesos(v) : '') },
+                    { title: 'Haber', dataIndex: 'haber', align: 'right', render: (v: number) => (v ? formatearPesos(v) : '') },
+                    { title: 'Saldo', dataIndex: 'saldo', align: 'right', render: (v: number) => <Saldo valor={v} /> },
+                  ]} />
+              ),
             },
-          ]} />
+            {
+              key: 'pedidos',
+              label: 'Pedidos',
+              children: (
+                <Table size="small" rowKey="id" loading={pedidos == null} dataSource={pedidos ?? []}
+                  pagination={{ pageSize: 20 }}
+                  onRow={(p) => ({ onClick: () => navigate(`/pedidos/${p.id}`), style: { cursor: 'pointer' } })}
+                  columns={[
+                    { title: 'N°', dataIndex: 'id', width: 70 },
+                    { title: 'Fecha', dataIndex: 'fecha', render: formatearFecha },
+                    { title: 'Vendedor', dataIndex: 'vendedorNombre' },
+                    { title: 'Total', dataIndex: 'total', align: 'right', render: formatearPesos },
+                    {
+                      title: 'Estado',
+                      dataIndex: 'estado',
+                      render: (e: EstadoPedido) => <Tag color={ESTADOS_PEDIDO[e].color}>{ESTADOS_PEDIDO[e].label}</Tag>,
+                    },
+                  ]} />
+              ),
+            },
+          ]}
+        />
       </Drawer>
+
+      <CobroModal
+        abierto={cobrando}
+        cliente={ficha}
+        montoSugerido={cuenta && cuenta.saldo.saldo > 0 ? cuenta.saldo.saldo : undefined}
+        onCerrar={() => setCobrando(false)}
+        onCobrado={() => {
+          setCobrando(false);
+          if (ficha) cargarFicha(ficha);
+          cargar();
+        }}
+      />
 
       <Modal title={editando ? 'Editar cliente' : 'Nuevo cliente'} open={modalAbierto}
         onCancel={() => setModalAbierto(false)} onOk={guardar} confirmLoading={guardando}>
@@ -149,31 +226,17 @@ export function ClientesPage() {
             <Input />
           </Form.Item>
           <Flex gap={12}>
-            <Form.Item name="telefono" label="Teléfono" style={{ flex: 1 }}>
-              <Input />
-            </Form.Item>
-            <Form.Item name="cuit" label="CUIT" style={{ flex: 1 }}>
-              <Input />
-            </Form.Item>
+            <Form.Item name="telefono" label="Teléfono" style={{ flex: 1 }}><Input /></Form.Item>
+            <Form.Item name="cuit" label="CUIT" style={{ flex: 1 }}><Input /></Form.Item>
           </Flex>
           <Flex gap={12}>
-            <Form.Item name="direccion" label="Dirección" style={{ flex: 2 }}>
-              <Input />
-            </Form.Item>
-            <Form.Item name="localidad" label="Localidad" style={{ flex: 1 }}>
-              <Input />
-            </Form.Item>
+            <Form.Item name="direccion" label="Dirección" style={{ flex: 2 }}><Input /></Form.Item>
+            <Form.Item name="localidad" label="Localidad" style={{ flex: 1 }}><Input /></Form.Item>
           </Flex>
-          <Form.Item name="email" label="Email" rules={[{ type: 'email', message: 'Email inválido' }]}>
-            <Input />
-          </Form.Item>
-          <Form.Item name="notas" label="Notas">
-            <Input.TextArea rows={2} maxLength={500} />
-          </Form.Item>
+          <Form.Item name="email" label="Email" rules={[{ type: 'email', message: 'Email inválido' }]}><Input /></Form.Item>
+          <Form.Item name="notas" label="Notas"><Input.TextArea rows={2} maxLength={500} /></Form.Item>
           {editando && (
-            <Form.Item name="activo" label="Activo" valuePropName="checked">
-              <Switch />
-            </Form.Item>
+            <Form.Item name="activo" label="Activo" valuePropName="checked"><Switch /></Form.Item>
           )}
         </Form>
       </Modal>

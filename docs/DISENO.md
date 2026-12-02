@@ -1,6 +1,6 @@
 # Sistema Distribuidora — Documento de diseño
 
-Estado: v0.4 (2026-12-02). Implementado: 3.1 Proveedores y listas, 3.2 Catálogo, 3.3 Precios de venta, 3.4 Pedidos (sin EN_REPARTO todavía), 3.7 Clientes (falta la cuenta corriente). Basado en el ERP de panadería (`MottuJR/ERP`): mismo stack y arquitectura.
+Estado: v0.5 (2026-12-02). Implementado: 3.1 Proveedores y listas, 3.2 Catálogo, 3.3 Precios de venta, 3.4 Pedidos (sin EN_REPARTO todavía), 3.7 Clientes y cuenta corriente, 3.8 Cobros. Basado en el ERP de panadería (`MottuJR/ERP`): mismo stack y arquitectura.
 
 ## 1. Flujo semanal del negocio
 

@@ -216,3 +216,62 @@ export interface Pedido {
   cantidadItems: number;
   items: ItemPedido[];
 }
+
+export interface CuentaDestino {
+  id: number;
+  nombre: string;
+  titular: string | null;
+  aliasCbu: string | null;
+  activa: boolean;
+}
+
+export type TipoMedio = 'EFECTIVO' | 'TRANSFERENCIA';
+
+export interface MedioCobro {
+  id: number;
+  tipo: TipoMedio;
+  monto: number;
+  cuentaDestinoId: number | null;
+  cuentaDestinoNombre: string | null;
+  comprobanteId: number | null;
+}
+
+export interface Cobro {
+  id: number;
+  clienteId: number;
+  clienteNombre: string;
+  pedidoId: number | null;
+  usuarioId: number;
+  usuarioNombre: string;
+  fecha: string;
+  total: number;
+  observaciones: string | null;
+  anulado: boolean;
+  motivoAnulacion: string | null;
+  fechaAnulacion: string | null;
+  anuladoPorNombre: string | null;
+  medios: MedioCobro[];
+}
+
+/** saldo > 0: el cliente debe. saldo < 0: tiene saldo a favor. */
+export interface SaldoCliente {
+  clienteId: number;
+  totalEntregado: number;
+  totalCobrado: number;
+  saldo: number;
+}
+
+export interface MovimientoCuenta {
+  fecha: string;
+  tipo: 'PEDIDO' | 'COBRO';
+  referenciaId: number;
+  descripcion: string;
+  debe: number;
+  haber: number;
+  saldo: number;
+}
+
+export interface CuentaCorriente {
+  saldo: SaldoCliente;
+  movimientos: MovimientoCuenta[];
+}
