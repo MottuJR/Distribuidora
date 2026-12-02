@@ -28,7 +28,6 @@ public record ItemListaResponse(
         BigDecimal margenPorcentaje,
         OrigenMargen origenMargen,
         String rubro,
-        boolean stockProveedor,
         Long categoriaId,
         String categoriaNombre,
         EstadoRevision estadoRevision,

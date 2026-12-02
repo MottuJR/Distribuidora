@@ -46,9 +46,6 @@ public class ItemLista {
     @Column(length = 60)
     private String rubro;
 
-    @Column(name = "stock_proveedor", nullable = false)
-    private boolean stockProveedor = true;
-
     protected ItemLista() {
     }
 
@@ -60,7 +57,6 @@ public class ItemLista {
         this.unidadesPorBulto = fila.unidadesPorBulto();
         this.costoUnitario = fila.costoUnitario();
         this.rubro = fila.rubro();
-        this.stockProveedor = fila.stockProveedor();
     }
 
     public Long getId() { return id; }
@@ -71,5 +67,4 @@ public class ItemLista {
     public int getUnidadesPorBulto() { return unidadesPorBulto; }
     public BigDecimal getCostoUnitario() { return costoUnitario; }
     public String getRubro() { return rubro; }
-    public boolean isStockProveedor() { return stockProveedor; }
 }

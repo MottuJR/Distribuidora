@@ -181,12 +181,7 @@ export function ProductosPage() {
       title: 'Último costo',
       dataIndex: 'costoUnitario',
       align: 'right',
-      render: (c: number, p) => (
-        <>
-          {formatearPesos(c)}
-          {!p.stockProveedor && <div><Tag color="red" style={{ marginInlineEnd: 0 }}>Sin stock</Tag></div>}
-        </>
-      ),
+      render: formatearPesos,
     },
     { title: 'Categoría', dataIndex: 'categoriaNombre', render: (v) => v ?? <Typography.Text type="secondary">—</Typography.Text> },
     {

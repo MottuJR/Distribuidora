@@ -33,7 +33,7 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 - **Importación de lista** (Excel, una por proveedor, por separado): columnas código de barras, descripción, presentación, unidades por bulto, **precio por unidad**.
 - **Formato de Mariano Max** (archivos `LISTA 2*.xlsx`, unos 2.250 productos por semana): 3 hojas (`ALMACEN`, `BEBIDAS`, `LIMP Y PERF`) con las columnas `Descripción | Presentación | U. x Bulto | PRECIO | Bultos x Pallet | Bultos x Base Pallet | Stock CD | Código de Barra | PEDIDO`. El precio viene con 4 decimales.
   - La hoja se guarda como **rubro** del producto (sirve para filtrar y para asignar categorías en lote). Las categorías las arma la distribuidora.
-  - `Stock CD` = No → el producto se importa igual, marcado "sin stock en el proveedor". Probablemente sea el stock en el centro de distribución del mayorista. Se puede seguir ofreciendo, con el aviso a la vista. *A confirmar con el mayorista.*
+  - `Stock CD`: **se ignora** (decisión del dueño, 2026-12-02): a veces marca "No" productos que sí tienen. Se ofrece toda la lista de la semana.
   - De una semana a otra entran y salen unos 200 productos y cambian de precio entre 150 y 400.
   - La columna `PEDIDO` viene vacía. La distribuidora la completa y le devuelve el Excel al mayorista: es el pedido de compra. El sistema va a generar ese archivo al cerrar la toma de pedidos (ver 3.5).
 - **Baggio** manda otro formato. *Falta un ejemplo.* El lector busca las columnas por título, así que puede funcionar sin cambios.
@@ -68,6 +68,9 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 
 ### 3.5 Compras a proveedores y recepción
 - Al cierre (martes tarde) el sistema arma la **compra sugerida por proveedor**: suma de unidades pedidas, redondeada hacia arriba al bulto, mostrando el sobrante por producto.
+  - Los bultos se **consolidan entre pedidos**: cada cliente pide en unidades y el bulto se arma con la suma. Ej.: bulto de 12; cliente A pide 6 u. y cliente B pide 6 u. → se compra 1 bulto, sin sobrante. Si A pide 6 y B pide 4 → 1 bulto y sobran 2 u.
+  - El sobrante se muestra antes de comprar, para intentar venderlo (ofrecérselo a algún cliente). Lo que no se venda entra a stock cuando llega la mercadería.
+  - El dueño puede ajustar los bultos antes de generar el pedido al mayorista (por ejemplo, comprar 1 bulto en vez de 2 si sobran 11 u.); si compra menos de lo pedido, el sistema avisa qué pedidos quedan cortos.
 - Recepción: se carga lo que llegó realmente (a mano o desde el PDF del proveedor) y se compara contra lo comprado.
 - Faltantes → el sistema señala qué pedidos de clientes quedan afectados para ajustarlos.
 - Lo recibido entra a stock; lo entregado a clientes sale.

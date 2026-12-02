@@ -52,11 +52,6 @@ export function SemanaPage() {
     {
       title: 'Producto',
       dataIndex: 'nombre',
-      render: (n: string, i) => (
-        <>
-          {n} {!i.stockProveedor && <Tag color="red">Sin stock en el proveedor</Tag>}
-        </>
-      ),
     },
     { title: 'Presentación', dataIndex: 'presentacion', render: (v) => v ?? '—' },
     { title: 'Proveedor', dataIndex: 'proveedorNombre' },

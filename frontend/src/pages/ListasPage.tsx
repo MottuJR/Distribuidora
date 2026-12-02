@@ -30,12 +30,6 @@ const columnasPrevia: ColumnsType<FilaPrevia> = [
       ),
   },
   { title: 'Nuestro nombre', dataIndex: 'nombreActual', render: (v) => v ?? '—' },
-  {
-    title: 'Stock',
-    dataIndex: 'stockProveedor',
-    width: 90,
-    render: (s: boolean) => (s ? null : <Tag color="red">Sin stock</Tag>),
-  },
   { title: 'Presentación', dataIndex: 'presentacion', render: (v) => v ?? '—' },
   {
     title: 'U. x bulto',
@@ -280,7 +274,6 @@ export function ListasPage() {
               <Statistic title="Cambian de precio" value={previa.cambiosPrecio.length} />
               <Statistic title="Sin cambios" value={previa.sinCambios} />
               <Statistic title="Dejan de venir" value={previa.noVienen.length} />
-              <Statistic title="Sin stock en el proveedor" value={previa.sinStockProveedor} />
               <Statistic
                 title="Filas con error"
                 value={previa.errores.length}

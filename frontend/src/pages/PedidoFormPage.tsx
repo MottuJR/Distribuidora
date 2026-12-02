@@ -23,7 +23,6 @@ interface Linea {
   precioUnitario: number;
   bultos: number;
   unidades: number;
-  sinStock: boolean;
 }
 
 const MAX_RESULTADOS = 20;
@@ -64,8 +63,7 @@ export function PedidoFormPage() {
             precioUnitario: i.precioUnitario, // el precio con el que se tomó
             bultos: i.bultos,
             unidades: i.unidades,
-            sinStock: false,
-          })));
+                })));
         }
       })
       .catch((err) => message.error(mensajeDeError(err, 'No se pudo cargar el pedido')))
@@ -96,7 +94,6 @@ export function PedidoFormPage() {
       precioUnitario: item.precioUnitario,
       bultos: 0,
       unidades: 0,
-      sinStock: !item.stockProveedor,
     }]);
   }
 
@@ -138,11 +135,6 @@ export function PedidoFormPage() {
     {
       title: 'Producto',
       dataIndex: 'nombre',
-      render: (n: string, i) => (
-        <>
-          {n} {!i.stockProveedor && <Tag color="red">Sin stock en el proveedor</Tag>}
-        </>
-      ),
     },
     { title: 'Presentación', dataIndex: 'presentacion', render: (v) => v ?? '—' },
     { title: 'Proveedor', dataIndex: 'proveedorNombre' },
@@ -166,7 +158,7 @@ export function PedidoFormPage() {
       dataIndex: 'descripcion',
       render: (d: string, l) => (
         <>
-          <div>{d} {l.sinStock && <Tag color="red">Sin stock en el proveedor</Tag>}</div>
+          <div>{d}</div>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {[l.presentacion, l.proveedorNombre, `bulto x ${l.unidadesPorBulto}`].filter(Boolean).join(' · ')}
           </Typography.Text>

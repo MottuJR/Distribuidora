@@ -103,8 +103,7 @@ public class ListaService {
         Optional<ListaProveedor> vigente = listaRepository.findByProveedorIdAndEstado(proveedorId, EstadoLista.VIGENTE);
         List<ProductoAusente> noVienen = vigente.map(l -> ausentes(l, codigos(leido.filas()))).orElse(List.of());
 
-        return new VistaPreviaLista(proveedor.getId(), proveedor.getNombre(), leido.hojasLeidas(), leido.filas().size(),
-                (int) leido.filas().stream().filter(f -> !f.stockProveedor()).count(), nuevos,
+        return new VistaPreviaLista(proveedor.getId(), proveedor.getNombre(), leido.hojasLeidas(), leido.filas().size(), nuevos,
                 cambiosPrecio, cambiosNombre, cambiosBulto, sinCambios, noVienen, leido.errores(),
                 vigente.map(ListaProveedor::getId).orElse(null));
     }
@@ -257,7 +256,7 @@ public class ListaService {
                 incluirCostos ? costoBulto : null,
                 incluirCostos ? precio.margenPorcentaje() : null,
                 incluirCostos ? precio.origenMargen() : null,
-                i.getRubro(), i.isStockProveedor(),
+                i.getRubro(),
                 p.getCategoria() != null ? p.getCategoria().getId() : null,
                 p.getCategoria() != null ? p.getCategoria().getNombre() : null,
                 p.getEstadoRevision(), incluirCostos ? mejor : null, mismos.size());
@@ -267,7 +266,7 @@ public class ListaService {
         return new FilaPrevia(fila.rubro(), fila.numeroFila(), p != null ? p.getId() : null, fila.codigoBarras(), fila.descripcion(),
                 p != null ? p.getNombre() : null, p != null ? p.getNombreProveedor() : null, fila.presentacion(),
                 fila.unidadesPorBulto(), p != null ? p.getUnidadesPorBulto() : null, fila.costoUnitario(),
-                p != null ? p.getCostoUnitario() : null, fila.stockProveedor());
+                p != null ? p.getCostoUnitario() : null);
     }
 
     private static Set<String> codigos(List<FilaLista> filas) {

@@ -70,10 +70,8 @@ class LectorListaExcelTest {
         assertThat(bidon.rubro()).isEqualTo("ALMACEN");
         assertThat(bidon.unidadesPorBulto()).isEqualTo(4); // no confunde "Bultos x Pallet" con "U. x Bulto"
         assertThat(bidon.costoUnitario()).isEqualByComparingTo("15988.1755");
-        assertThat(bidon.stockProveedor()).isTrue();
         FilaLista agua = r.filas().get(2);
         assertThat(agua.rubro()).isEqualTo("BEBIDAS");
-        assertThat(agua.stockProveedor()).isFalse();
         assertThat(r.errores()).singleElement().satisfies(e -> {
             assertThat(e.hoja()).isEqualTo("BEBIDAS");
             assertThat(e.mensaje()).contains("ALMACEN fila 2");

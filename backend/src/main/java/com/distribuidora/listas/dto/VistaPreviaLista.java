@@ -9,7 +9,6 @@ public record VistaPreviaLista(
         String proveedorNombre,
         List<String> hojasLeidas,
         int totalFilas,
-        int sinStockProveedor,
         List<FilaPrevia> nuevos,
         List<FilaPrevia> cambiosPrecio,
         List<FilaPrevia> cambiosNombre,

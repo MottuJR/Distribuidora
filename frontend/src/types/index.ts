@@ -66,7 +66,6 @@ export interface Producto {
   unidadesPorBulto: number;
   costoUnitario: number;
   rubro: string | null;
-  stockProveedor: boolean;
   categoriaId: number | null;
   categoriaNombre: string | null;
   margenPorcentaje: number | null;
@@ -105,7 +104,6 @@ export interface FilaPrevia {
   unidadesPorBultoAnterior: number | null;
   costoUnitario: number;
   costoAnterior: number | null;
-  stockProveedor: boolean;
 }
 
 export interface VistaPreviaLista {
@@ -113,7 +111,6 @@ export interface VistaPreviaLista {
   proveedorNombre: string;
   hojasLeidas: string[];
   totalFilas: number;
-  sinStockProveedor: number;
   nuevos: FilaPrevia[];
   cambiosPrecio: FilaPrevia[];
   cambiosNombre: FilaPrevia[];
@@ -150,7 +147,6 @@ export interface ItemLista {
   margenPorcentaje: number | null;
   origenMargen: OrigenMargen | null;
   rubro: string | null;
-  stockProveedor: boolean;
   categoriaId: number | null;
   categoriaNombre: string | null;
   estadoRevision: EstadoRevision;

@@ -26,6 +26,8 @@ import java.util.regex.Pattern;
 /**
  * Lee la lista semanal de un proveedor desde un Excel (.xlsx o .xls).
  *
+ * <p>La columna "Stock CD" del mayorista se ignora a propósito (el dueño pidió no tenerla en cuenta).
+ *
  * <p>Recorre <b>todas las hojas</b> (la lista del mayorista viene separada en ALMACEN, BEBIDAS,
  * LIMP Y PERF...); el nombre de la hoja queda como "rubro" del producto. Una hoja sin fila de
  * encabezados se ignora.
@@ -48,7 +50,7 @@ public class LectorListaExcel {
     public record Resultado(List<FilaLista> filas, List<ErrorFila> errores, List<String> hojasLeidas) {
     }
 
-    private record Columnas(int codigo, int descripcion, int presentacion, int bulto, int precio, int stock) {
+    private record Columnas(int codigo, int descripcion, int presentacion, int bulto, int precio) {
     }
 
     private final DataFormatter formatter = new DataFormatter(Locale.ROOT);
@@ -107,7 +109,7 @@ public class LectorListaExcel {
     }
 
     private Columnas ubicarColumnas(Sheet hoja, int filaEncabezado) {
-        int codigo = -1, descripcion = -1, presentacion = -1, bulto = -1, precio = -1, stock = -1;
+        int codigo = -1, descripcion = -1, presentacion = -1, bulto = -1, precio = -1;
         for (Cell celda : hoja.getRow(filaEncabezado)) {
             String texto = normalizar(texto(celda));
             int col = celda.getColumnIndex();
@@ -124,8 +126,6 @@ public class LectorListaExcel {
                 bulto = col;
             } else if (precio < 0 && (texto.contains("precio") || texto.contains("costo") || texto.contains("importe"))) {
                 precio = col;
-            } else if (stock < 0 && texto.startsWith("stock")) {
-                stock = col;
             }
         }
         String nombreHoja = hoja.getSheetName().trim();
@@ -138,7 +138,7 @@ public class LectorListaExcel {
         if (precio < 0) {
             throw new ValidacionNegocioException("Hoja " + nombreHoja + ": no se encontró la columna de precio");
         }
-        return new Columnas(codigo, descripcion, presentacion, bulto, precio, stock);
+        return new Columnas(codigo, descripcion, presentacion, bulto, precio);
     }
 
     /** La columna más a la derecha (después de la de bulto) con un número en las primeras filas de datos. */
@@ -200,10 +200,9 @@ public class LectorListaExcel {
                 continue;
             }
             String presentacion = c.presentacion() < 0 ? "" : limpiar(texto(fila.getCell(c.presentacion())));
-            boolean conStock = c.stock() < 0 || !normalizar(texto(fila.getCell(c.stock()))).startsWith("n");
             filas.add(new FilaLista(rubro, numeroFila, codigo, truncar(descripcion, 200),
                     presentacion.isEmpty() || presentacion.equals("-") ? null : truncar(presentacion, 60),
-                    bultoDecimal.intValueExact(), precio.setScale(ESCALA_COSTO, RoundingMode.HALF_UP), conStock));
+                    bultoDecimal.intValueExact(), precio.setScale(ESCALA_COSTO, RoundingMode.HALF_UP)));
         }
     }
 

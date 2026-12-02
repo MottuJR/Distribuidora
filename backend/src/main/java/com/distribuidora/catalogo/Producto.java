@@ -57,10 +57,6 @@ public class Producto extends Auditable {
     @Column(length = 60)
     private String rubro;
 
-    /** false si en la última lista el proveedor lo marcó sin stock. */
-    @Column(name = "stock_proveedor", nullable = false)
-    private boolean stockProveedor = true;
-
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "categoria_id")
     private Categoria categoria;
@@ -105,8 +101,6 @@ public class Producto extends Auditable {
     public void setCostoUnitario(BigDecimal costoUnitario) { this.costoUnitario = costoUnitario; }
     public String getRubro() { return rubro; }
     public void setRubro(String rubro) { this.rubro = rubro; }
-    public boolean isStockProveedor() { return stockProveedor; }
-    public void setStockProveedor(boolean stockProveedor) { this.stockProveedor = stockProveedor; }
     public Categoria getCategoria() { return categoria; }
     public void setCategoria(Categoria categoria) { this.categoria = categoria; }
     public BigDecimal getMargenPorcentaje() { return margenPorcentaje; }

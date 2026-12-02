@@ -15,7 +15,6 @@ public record FilaPrevia(
         int unidadesPorBulto,
         Integer unidadesPorBultoAnterior,
         BigDecimal costoUnitario,
-        BigDecimal costoAnterior,
-        boolean stockProveedor
+        BigDecimal costoAnterior
 ) {
 }

@@ -89,7 +89,6 @@ public class ProductoService {
             Producto nuevo = new Producto(proveedor, fila.codigoBarras(), fila.descripcion(),
                     fila.presentacion(), fila.unidadesPorBulto(), fila.costoUnitario());
             nuevo.setRubro(fila.rubro());
-            nuevo.setStockProveedor(fila.stockProveedor());
             return productoRepository.save(nuevo);
         }
         existente.setNombreProveedor(fila.descripcion());
@@ -97,7 +96,6 @@ public class ProductoService {
         existente.setUnidadesPorBulto(fila.unidadesPorBulto());
         existente.setCostoUnitario(fila.costoUnitario());
         existente.setRubro(fila.rubro());
-        existente.setStockProveedor(fila.stockProveedor());
         existente.setActivo(true);
         return existente;
     }
