@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import {
-  Alert, Button, Card, Checkbox, Flex, InputNumber, Modal, Popconfirm, Select, Space, Statistic, Table, Tag, Typography, Upload,
+  Alert, Button, Card, Checkbox, Flex, Input, InputNumber, Modal, Popconfirm, Select, Space, Statistic, Table, Tag, Typography, Upload,
   message,
 } from 'antd';
-import { CheckOutlined, EditOutlined, FilePdfOutlined, UndoOutlined, UploadOutlined } from '@ant-design/icons';
+import { CheckOutlined, EditOutlined, FilePdfOutlined, SearchOutlined, UndoOutlined, UploadOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { Link } from 'react-router-dom';
 import {
@@ -14,7 +14,7 @@ import { mensajeDeError } from '../api/client';
 import { useEsCelular } from '../hooks/useEsCelular';
 import { ItemMovil } from './ItemMovil';
 import type { Compra, DestinoExtra, ItemCompra } from '../types';
-import { formatearFecha, formatearPesos } from '../utils/formato';
+import { formatearFecha, formatearPesos, normalizar } from '../utils/formato';
 
 interface Props {
   compra: Compra;
@@ -35,6 +35,7 @@ const conNovedad = (i: ItemCompra) =>
 export function RecepcionCompra({ compra, onCambio }: Props) {
   const esCelular = useEsCelular();
   const [soloNovedades, setSoloNovedades] = useState(true);
+  const [busqueda, setBusqueda] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const [faltaDe, setFaltaDe] = useState<ItemCompra | null>(null);
   const [verSinProducto, setVerSinProducto] = useState(false);
@@ -97,7 +98,15 @@ export function RecepcionCompra({ compra, onCambio }: Props) {
     );
   }
 
-  const filas = soloNovedades && !recibida ? compra.items.filter(conNovedad) : compra.items;
+  // Al buscar se busca en todos, tengan o no diferencias.
+  const texto = normalizar(busqueda.trim());
+  const palabras = texto.split(/\s+/).filter(Boolean);
+  const filas = palabras.length > 0
+    ? compra.items.filter((i) => {
+      const nombre = normalizar(`${i.nombre} ${i.presentacion ?? ''} ${i.codigoBarras}`);
+      return palabras.every((p) => nombre.includes(p));
+    })
+    : soloNovedades && !recibida ? compra.items.filter(conNovedad) : compra.items;
   const sinDecidir = compra.items.filter((i) => i.extra > 0 && !i.destinoExtra);
   const diferenciaTotal = compra.remitoTotal != null && compra.totalRecibido != null
     ? compra.remitoTotal - compra.totalRecibido : 0;
@@ -259,11 +268,15 @@ export function RecepcionCompra({ compra, onCambio }: Props) {
         </Flex>
       )}
 
-      {!recibida && (
-        <Checkbox checked={soloNovedades} onChange={(e) => setSoloNovedades(e.target.checked)} style={{ marginBottom: 8 }}>
+      <Flex gap={12} wrap align="center" style={{ marginBottom: 8 }}>
+        <Input allowClear prefix={<SearchOutlined />} placeholder="Buscar producto o código" value={busqueda}
+          onChange={(e) => setBusqueda(e.target.value)} style={{ width: esCelular ? '100%' : 320 }} />
+        {!recibida && (
+          <Checkbox checked={soloNovedades} disabled={palabras.length > 0} onChange={(e) => setSoloNovedades(e.target.checked)}>
           Solo los que tienen diferencias ({compra.items.filter(conNovedad).length} de {compra.items.length})
-        </Checkbox>
-      )}
+          </Checkbox>
+        )}
+      </Flex>
 
       {esCelular ? (
         <div>
@@ -279,12 +292,12 @@ export function RecepcionCompra({ compra, onCambio }: Props) {
               </Flex>
             </ItemMovil>
           ))}
-          {filas.length === 0 && <Typography.Text type="secondary">Todo llegó como se compró.</Typography.Text>}
+          {filas.length === 0 && <Typography.Text type="secondary">{palabras.length ? 'Ningún producto de la compra coincide.' : 'Todo llegó como se compró.'}</Typography.Text>}
         </div>
       ) : (
         <Table size="small" columns={columnas} dataSource={filas} rowKey="itemListaId"
           pagination={{ pageSize: 100, hideOnSinglePage: true }}
-          locale={{ emptyText: 'Todo llegó como se compró' }} />
+          locale={{ emptyText: palabras.length ? 'Ningún producto de la compra coincide' : 'Todo llegó como se compró' }} />
       )}
 
       {compra.faltantes.length > 0 && (
