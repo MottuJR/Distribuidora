@@ -151,7 +151,7 @@ export function PedidoFormPage() {
         porItem.set(l.itemListaId, {
           itemListaId: l.itemListaId, productoId: 0, nombre: l.descripcion, presentacion: l.presentacion,
           proveedorNombre: l.proveedorNombre, unidadesPorBulto: l.unidadesPorBulto, unidadesPedidas: cantidad(l),
-          bultosCompletos: 0, unidadesSueltas: 0, faltanParaCerrar: 0, cantidadPedidos: 1,
+          bultosCompletos: 0, unidadesSueltas: 0, faltanParaCerrar: 0, cantidadPedidos: 1, pedidosCerrados: false,
         });
       }
     }
@@ -232,6 +232,8 @@ export function PedidoFormPage() {
       render: (_, i) =>
         enPedido.has(i.itemId) ? (
           <Typography.Text type="secondary">Agregado</Typography.Text>
+        ) : i.pedidosCerrados ? (
+          <Tag>Pedidos cerrados</Tag>
         ) : (
           <Button size="small" icon={<PlusOutlined />} onClick={() => agregar(i)}>Agregar</Button>
         ),

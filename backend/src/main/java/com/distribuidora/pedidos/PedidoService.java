@@ -149,10 +149,17 @@ public class PedidoService {
                     long sueltas = unidades % porBulto;
                     return new BultoConsolidado(item.getId(), item.getProducto().getId(), item.getProducto().getNombre(),
                             item.getPresentacion(), item.getLista().getProveedor().getNombre(), porBulto, unidades,
-                            unidades / porBulto, sueltas, sueltas == 0 ? 0 : porBulto - sueltas, e.getValue()[1]);
+                            unidades / porBulto, sueltas, sueltas == 0 ? 0 : porBulto - sueltas, e.getValue()[1],
+                            item.getLista().isPedidosCerrados());
                 })
                 .sorted(java.util.Comparator.comparing(BultoConsolidado::nombre))
                 .toList();
+    }
+
+    /** Para compras: en qué pedidos está cada ítem (para ver a quién afecta comprar de menos). */
+    @Transactional(readOnly = true)
+    public List<com.distribuidora.pedidos.dto.LineaDeItem> lineasDeItems(java.util.Collection<Long> itemListaIds) {
+        return itemListaIds.isEmpty() ? List.of() : pedidoRepository.lineasDeItems(itemListaIds);
     }
 
     /** Para cuenta corriente: total entregado (lo que se le vendió) por cliente. */
@@ -211,8 +218,16 @@ public class PedidoService {
                     throw new ValidacionNegocioException(
                             oferta.item().getProducto().getNombre() + " ya no está en la lista de la semana");
                 }
+                if (oferta.item().getLista().isPedidosCerrados()) {
+                    throw new ValidacionNegocioException("La toma de pedidos de " + oferta.item().getLista().getProveedor().getNombre()
+                            + " está cerrada: no se pueden agregar productos (" + oferta.item().getProducto().getNombre() + ")");
+                }
                 linea = new ItemPedido(pedido, oferta.item(), oferta.precio().precioUnitario());
                 pedido.getItems().add(linea);
+            } else if (linea.getItemLista().getLista().isPedidosCerrados()
+                    && r.bultos() * linea.getUnidadesPorBulto() + r.unidades() > linea.getCantidadTotal()) {
+                throw new ValidacionNegocioException("La toma de pedidos de " + linea.getItemLista().getLista().getProveedor().getNombre()
+                        + " está cerrada: de " + linea.getDescripcion() + " solo se puede bajar la cantidad");
             }
             linea.setCantidad(r.bultos(), r.unidades());
         }

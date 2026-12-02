@@ -45,6 +45,12 @@ public class ListaProveedor {
     @JoinColumn(name = "usuario_id")
     private Usuario usuario;
 
+    @Column(name = "pedidos_cerrados", nullable = false)
+    private boolean pedidosCerrados;
+
+    @Column(name = "fecha_cierre")
+    private Instant fechaCierre;
+
     protected ListaProveedor() {
     }
 
@@ -52,6 +58,16 @@ public class ListaProveedor {
         this.proveedor = proveedor;
         this.nombreArchivo = nombreArchivo;
         this.usuario = usuario;
+    }
+
+    public void cerrarPedidos() {
+        this.pedidosCerrados = true;
+        this.fechaCierre = Instant.now();
+    }
+
+    public void reabrirPedidos() {
+        this.pedidosCerrados = false;
+        this.fechaCierre = null;
     }
 
     public void retirar() {
@@ -66,4 +82,6 @@ public class ListaProveedor {
     public Instant getFechaCarga() { return fechaCarga; }
     public Instant getFechaRetiro() { return fechaRetiro; }
     public Usuario getUsuario() { return usuario; }
+    public boolean isPedidosCerrados() { return pedidosCerrados; }
+    public Instant getFechaCierre() { return fechaCierre; }
 }

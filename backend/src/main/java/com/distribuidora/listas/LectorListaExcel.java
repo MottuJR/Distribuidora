@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
@@ -54,6 +55,36 @@ public class LectorListaExcel {
     }
 
     private final DataFormatter formatter = new DataFormatter(Locale.ROOT);
+
+    /** Dónde están los encabezados de una hoja, para escribir en ella (fila y columnas, base 0; -1 si no está). */
+    public record Encabezado(int fila, int columnaCodigo, int columnaPedido) {
+    }
+
+    /**
+     * Ubica en una hoja la fila de encabezados, la columna de código y la de "PEDIDO" (donde el
+     * mayorista espera la cantidad en bultos). Vacío si la hoja no tiene encabezados.
+     */
+    public Optional<Encabezado> encabezado(Sheet hoja) {
+        int fila = buscarFilaEncabezado(hoja);
+        if (fila < 0) {
+            return Optional.empty();
+        }
+        int codigo = -1, pedido = -1;
+        for (Cell celda : hoja.getRow(fila)) {
+            String texto = normalizar(texto(celda));
+            if (codigo < 0 && esColumnaCodigo(texto)) {
+                codigo = celda.getColumnIndex();
+            } else if (pedido < 0 && texto.startsWith("pedido")) {
+                pedido = celda.getColumnIndex();
+            }
+        }
+        return Optional.of(new Encabezado(fila, codigo, pedido));
+    }
+
+    /** El código de barras de una celda, normalizado igual que al importar. */
+    public String codigoDe(Cell celda) {
+        return codigo(celda);
+    }
 
     public Resultado leer(InputStream archivo) {
         try (Workbook workbook = WorkbookFactory.create(archivo)) {

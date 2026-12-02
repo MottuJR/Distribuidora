@@ -1,0 +1,197 @@
+package com.distribuidora.compras;
+
+import com.distribuidora.AbstractIntegrationTest;
+import com.distribuidora.listas.ExcelDePrueba;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+import java.io.ByteArrayInputStream;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** Cierre de la toma de pedidos, compra sugerida en bultos, ajuste, Excel con columna PEDIDO, reapertura y confirmación. */
+class CompraIT extends AbstractIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    private final ObjectMapper mapper = new ObjectMapper();
+    private final String sufijo = UUID.randomUUID().toString().substring(0, 6);
+    private final String codigoA = "91" + Math.abs(sufijo.hashCode());
+    private final String codigoB = "92" + Math.abs(sufijo.hashCode());
+
+    private String admin;
+    private long listaId;
+    private long itemA;      // bulto de 12
+    private long itemB;      // bulto de 10
+    private long clienteId;
+    private long pedido1;    // 6 de A + 3 de B
+    private long pedido2;    // 7 de A
+
+    @BeforeEach
+    void preparar() throws Exception {
+        admin = login("admin@distribuidora.local", "changeme123");
+        long proveedorId = json(mockMvc.perform(post("/api/proveedores").header("Authorization", admin)
+                .contentType("application/json").content("{\"nombre\":\"Mayorista " + sufijo + "\"}"))).get("id").asLong();
+        Map<String, Object[][]> hojas = new LinkedHashMap<>();
+        hojas.put("ALMACEN", new Object[][]{{codigoA, "ACEITE " + sufijo, "1,5 L", 12, 100.0, "Si"}});
+        hojas.put("BEBIDAS", new Object[][]{{codigoB, "GASEOSA " + sufijo, "2 L", 10, 50.0, "No"}});
+        listaId = json(mockMvc.perform(multipart("/api/listas").file(new MockMultipartFile("archivo", "lista.xlsx", null,
+                        ExcelDePrueba.formatoMayorista(hojas)))
+                .param("proveedorId", String.valueOf(proveedorId)).header("Authorization", admin))
+                .andExpect(status().isOk())).get("lista").get("id").asLong();
+        for (JsonNode i : json(mockMvc.perform(get("/api/listas/" + listaId + "/items").header("Authorization", admin)))) {
+            if (i.get("codigoBarras").asText().equals(codigoA)) itemA = i.get("itemId").asLong();
+            if (i.get("codigoBarras").asText().equals(codigoB)) itemB = i.get("itemId").asLong();
+        }
+        clienteId = json(mockMvc.perform(post("/api/clientes").header("Authorization", admin).contentType("application/json")
+                .content("{\"nombre\":\"Cliente " + sufijo + "\"}"))).get("id").asLong();
+        pedido1 = pedido("{\"itemListaId\":%d,\"bultos\":0,\"unidades\":6},{\"itemListaId\":%d,\"bultos\":0,\"unidades\":3}"
+                .formatted(itemA, itemB));
+        pedido2 = pedido("{\"itemListaId\":%d,\"bultos\":0,\"unidades\":7}".formatted(itemA));
+    }
+
+    @Test
+    void cerrarArmaLaCompraSugeridaYBloqueaAgregarProductos() throws Exception {
+        JsonNode compra = cerrar();
+        assertThat(compra.get("estado").asText()).isEqualTo("BORRADOR");
+        JsonNode a = item(compra, itemA);
+        assertThat(a.get("unidadesPedidas").asLong()).isEqualTo(13);
+        assertThat(a.get("bultosSugeridos").asLong()).isEqualTo(2);
+        assertThat(a.get("bultos").asInt()).isEqualTo(2);
+        assertThat(a.get("diferencia").asLong()).isEqualTo(11); // sobran 11
+        assertThat(a.get("pedidos")).hasSize(2);
+        assertThat(item(compra, itemB).get("bultos").asInt()).isEqualTo(1);
+
+        // Cerrada: no se agregan productos de esa lista, ni se sube lo pedido; bajar sí.
+        mockMvc.perform(post("/api/pedidos").header("Authorization", admin).contentType("application/json")
+                        .content(cuerpo("{\"itemListaId\":%d,\"bultos\":0,\"unidades\":1}".formatted(itemA))))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/api/pedidos/" + pedido2).header("Authorization", admin).contentType("application/json")
+                        .content(cuerpo("{\"itemListaId\":%d,\"bultos\":0,\"unidades\":8}".formatted(itemA))))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/api/pedidos/" + pedido2).header("Authorization", admin).contentType("application/json")
+                        .content(cuerpo("{\"itemListaId\":%d,\"bultos\":0,\"unidades\":6}".formatted(itemA))))
+                .andExpect(status().isOk());
+
+        // Lo pedido se recalcula (12 = 1 bulto justo), los bultos guardados no cambian solos.
+        a = item(detalle(compra), itemA);
+        assertThat(a.get("unidadesPedidas").asLong()).isEqualTo(12);
+        assertThat(a.get("bultosSugeridos").asLong()).isEqualTo(1);
+        assertThat(a.get("bultos").asInt()).isEqualTo(2);
+    }
+
+    @Test
+    void ajustarBultosMuestraFaltantesYElExcelCompletaLaColumnaPedido() throws Exception {
+        long compraId = cerrar().get("id").asLong();
+        JsonNode compra = json(mockMvc.perform(put("/api/compras/" + compraId + "/bultos").header("Authorization", admin)
+                .contentType("application/json")
+                .content("{\"items\":[{\"itemListaId\":%d,\"bultos\":1},{\"itemListaId\":%d,\"bultos\":0}]}".formatted(itemA, itemB)))
+                .andExpect(status().isOk()));
+        assertThat(item(compra, itemA).get("diferencia").asLong()).isEqualTo(-1); // 12 comprados, 13 pedidos
+        assertThat(item(compra, itemB).get("diferencia").asLong()).isEqualTo(-3);
+        assertThat(compra.get("unidadesFaltantes").asLong()).isEqualTo(4);
+        assertThat(compra.get("tieneExcelOriginal").asBoolean()).isTrue();
+
+        byte[] excel = mockMvc.perform(get("/api/compras/" + compraId + "/excel").header("Authorization", admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        Map<String, String> pedidoPorCodigo = new HashMap<>();
+        try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(excel))) {
+            DataFormatter f = new DataFormatter();
+            assertThat(wb.getNumberOfSheets()).isEqualTo(2); // es el archivo original, con sus hojas
+            for (Sheet hoja : wb) {
+                for (Row r : hoja) {
+                    if (r.getRowNum() > 0) {
+                        pedidoPorCodigo.put(f.formatCellValue(r.getCell(7)), f.formatCellValue(r.getCell(8)));
+                    }
+                }
+            }
+        }
+        assertThat(pedidoPorCodigo.get(codigoA)).isEqualTo("1");
+        assertThat(pedidoPorCodigo.get(codigoB)).isEmpty(); // 0 bultos: no se pide
+    }
+
+    @Test
+    void reabrirDescartaLaCompraYConfirmarLaCongela() throws Exception {
+        long compraId = cerrar().get("id").asLong();
+        mockMvc.perform(delete("/api/compras/" + compraId).header("Authorization", admin)).andExpect(status().isNoContent());
+        pedido("{\"itemListaId\":%d,\"bultos\":1,\"unidades\":0}".formatted(itemA)); // abierta de nuevo
+
+        long otra = cerrar().get("id").asLong();
+        assertThat(item(detalle(otra), itemA).get("unidadesPedidas").asLong()).isEqualTo(25);
+        mockMvc.perform(post("/api/compras/" + otra + "/confirmar").header("Authorization", admin)).andExpect(status().isOk());
+        mockMvc.perform(put("/api/compras/" + otra + "/bultos").header("Authorization", admin).contentType("application/json")
+                .content("{\"items\":[{\"itemListaId\":%d,\"bultos\":5}]}".formatted(itemA))).andExpect(status().isConflict());
+        mockMvc.perform(delete("/api/compras/" + otra).header("Authorization", admin)).andExpect(status().isConflict());
+        mockMvc.perform(post("/api/compras/cerrar/" + listaId).header("Authorization", admin)).andExpect(status().isConflict());
+    }
+
+    @Test
+    void elVendedorNoArmaCompras() throws Exception {
+        String email = "v-compra-" + sufijo + "@distribuidora.local";
+        mockMvc.perform(post("/api/usuarios").header("Authorization", admin).contentType("application/json")
+                        .content("{\"nombre\":\"V\",\"email\":\"%s\",\"password\":\"clave1234\",\"rol\":\"VENDEDOR\"}".formatted(email)))
+                .andExpect(status().isCreated());
+        String vendedor = login(email, "clave1234");
+        mockMvc.perform(post("/api/compras/cerrar/" + listaId).header("Authorization", vendedor)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/compras/semana").header("Authorization", vendedor)).andExpect(status().isForbidden());
+    }
+
+    private JsonNode cerrar() throws Exception {
+        return json(mockMvc.perform(post("/api/compras/cerrar/" + listaId).header("Authorization", admin)).andExpect(status().isOk()));
+    }
+
+    private JsonNode detalle(JsonNode compra) throws Exception {
+        return detalle(compra.get("id").asLong());
+    }
+
+    private JsonNode detalle(long id) throws Exception {
+        return json(mockMvc.perform(get("/api/compras/" + id).header("Authorization", admin)).andExpect(status().isOk()));
+    }
+
+    private static JsonNode item(JsonNode compra, long itemListaId) {
+        for (JsonNode i : compra.get("items")) {
+            if (i.get("itemListaId").asLong() == itemListaId) return i;
+        }
+        throw new AssertionError("No está el ítem " + itemListaId);
+    }
+
+    private long pedido(String items) throws Exception {
+        return json(mockMvc.perform(post("/api/pedidos").header("Authorization", admin).contentType("application/json")
+                .content(cuerpo(items))).andExpect(status().isCreated())).get("id").asLong();
+    }
+
+    private String cuerpo(String items) {
+        return "{\"clienteId\":%d,\"items\":[%s]}".formatted(clienteId, items);
+    }
+
+    private String login(String email, String password) throws Exception {
+        return "Bearer " + json(mockMvc.perform(post("/api/auth/login").contentType("application/json")
+                .content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password)))).get("token").asText();
+    }
+
+    private JsonNode json(ResultActions acciones) throws Exception {
+        return mapper.readTree(acciones.andReturn().getResponse().getContentAsString());
+    }
+}

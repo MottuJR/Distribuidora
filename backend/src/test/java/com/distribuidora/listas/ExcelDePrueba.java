@@ -44,7 +44,7 @@ public final class ExcelDePrueba {
      * precio con 4 decimales, "Stock CD" Si/No y columnas de pallets y PEDIDO que se ignoran.
      * Cada fila: código, descripción, presentación, unidades por bulto, precio, stock ("Si"/"No").
      */
-    static byte[] formatoMayorista(java.util.Map<String, Object[][]> hojas) throws IOException {
+    public static byte[] formatoMayorista(java.util.Map<String, Object[][]> hojas) throws IOException {
         try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             for (var entrada : hojas.entrySet()) {
                 Sheet hoja = wb.createSheet(entrada.getKey());

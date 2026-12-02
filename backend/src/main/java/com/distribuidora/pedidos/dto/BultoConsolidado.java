@@ -15,6 +15,7 @@ public record BultoConsolidado(
         long bultosCompletos,
         long unidadesSueltas,
         long faltanParaCerrar,
-        long cantidadPedidos
+        long cantidadPedidos,
+        boolean pedidosCerrados
 ) {
 }

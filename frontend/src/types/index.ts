@@ -152,6 +152,7 @@ export interface ItemLista {
   estadoRevision: EstadoRevision;
   mejorCostoUnitario: number | null;
   proveedoresConMismoCodigo: number;
+  pedidosCerrados: boolean;
 }
 
 export interface HistorialCosto {
@@ -285,4 +286,62 @@ export interface BultoConsolidado {
   unidadesSueltas: number;
   faltanParaCerrar: number;
   cantidadPedidos: number;
+  pedidosCerrados: boolean;
+}
+
+export type EstadoCompra = 'BORRADOR' | 'CONFIRMADA';
+
+export interface ListaSemana {
+  proveedorId: number;
+  proveedorNombre: string;
+  listaId: number;
+  fechaCarga: string;
+  pedidosCerrados: boolean;
+  fechaCierre: string | null;
+  productosPedidos: number;
+  unidadesPedidas: number;
+  compraId: number | null;
+  compraEstado: EstadoCompra | null;
+}
+
+export interface LineaDeItem {
+  itemListaId: number;
+  pedidoId: number;
+  clienteNombre: string;
+  cantidadTotal: number;
+}
+
+/** diferencia = compradas - pedidas: > 0 sobra (va a stock), < 0 falta (hay que bajar pedidos). */
+export interface ItemCompra {
+  itemListaId: number;
+  codigoBarras: string;
+  nombre: string;
+  presentacion: string | null;
+  rubro: string | null;
+  unidadesPorBulto: number;
+  unidadesPedidas: number;
+  bultosSugeridos: number;
+  bultos: number;
+  unidadesCompradas: number;
+  diferencia: number;
+  costoUnitario: number;
+  costoTotal: number;
+  pedidos: LineaDeItem[];
+}
+
+export interface Compra {
+  id: number;
+  proveedorId: number;
+  proveedorNombre: string;
+  listaId: number;
+  estado: EstadoCompra;
+  fecha: string;
+  usuarioNombre: string | null;
+  fechaConfirmada: string | null;
+  tieneExcelOriginal: boolean;
+  totalBultos: number;
+  totalCosto: number | null;
+  unidadesSobrantes: number;
+  unidadesFaltantes: number;
+  items: ItemCompra[];
 }

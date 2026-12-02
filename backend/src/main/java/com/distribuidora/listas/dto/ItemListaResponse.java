@@ -32,6 +32,7 @@ public record ItemListaResponse(
         String categoriaNombre,
         EstadoRevision estadoRevision,
         BigDecimal mejorCostoUnitario,
-        int proveedoresConMismoCodigo
+        int proveedoresConMismoCodigo,
+        boolean pedidosCerrados
 ) {
 }

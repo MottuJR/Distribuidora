@@ -1,6 +1,6 @@
 # Sistema Distribuidora — Documento de diseño
 
-Estado: v0.5 (2026-12-02). Implementado: 3.1 Proveedores y listas, 3.2 Catálogo, 3.3 Precios de venta, 3.4 Pedidos (sin EN_REPARTO todavía), 3.7 Clientes y cuenta corriente, 3.8 Cobros. Basado en el ERP de panadería (`MottuJR/ERP`): mismo stack y arquitectura.
+Estado: v0.6 (2026-12-02). Implementado: 3.1 Proveedores y listas, 3.2 Catálogo, 3.3 Precios de venta, 3.4 Pedidos (sin EN_REPARTO todavía), 3.7 Clientes y cuenta corriente, 3.8 Cobros, 3.5 Cierre de pedidos y compra al proveedor (falta la recepción). Basado en el ERP de panadería (`MottuJR/ERP`): mismo stack y arquitectura.
 
 ## 1. Flujo semanal del negocio
 
@@ -72,6 +72,7 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
   - El sobrante se muestra antes de comprar, para intentar venderlo (ofrecérselo a algún cliente). Lo que no se venda entra a stock cuando llega la mercadería.
   - **Implementado (bultos abiertos)**: durante la semana, debajo de Pedidos y al tomar un pedido, se ven los productos con bulto incompleto y cuánto falta para cerrarlo; al tomar un pedido, "Completar" suma lo que falta.
   - La columna `PEDIDO` del Excel de Mariano Max va **en bultos**.
+  - **Implementado (compra)**: cerrar pedidos por lista → compra BORRADOR con bultos sugeridos (hacia arriba) → ajuste manual por producto (sobrante/faltante y pedidos afectados) → Excel original con PEDIDO completo → CONFIRMADA. Reabrir descarta el borrador. *Pendiente del dueño*: si por defecto conviene comprar de más o recortar.
   - El dueño puede ajustar los bultos antes de generar el pedido al mayorista (por ejemplo, comprar 1 bulto en vez de 2 si sobran 11 u.); si compra menos de lo pedido, el sistema avisa qué pedidos quedan cortos.
 - Recepción: se carga lo que llegó realmente (a mano o desde el PDF del proveedor) y se compara contra lo comprado.
 - Faltantes → el sistema señala qué pedidos de clientes quedan afectados para ajustarlos.

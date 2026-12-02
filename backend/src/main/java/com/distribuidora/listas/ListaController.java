@@ -40,7 +40,13 @@ public class ListaController {
     @PostMapping("/listas")
     public ResultadoImportacion confirmar(@RequestParam Long proveedorId, @RequestParam MultipartFile archivo,
                                           Principal principal) {
-        return listaService.confirmar(proveedorId, abrir(archivo), archivo.getOriginalFilename(), principal.getName());
+        abrir(archivo); // valida que no esté vacío
+        try {
+            return listaService.confirmar(proveedorId, archivo.getBytes(), archivo.getOriginalFilename(),
+                    archivo.getContentType(), principal.getName());
+        } catch (IOException e) {
+            throw new ValidacionNegocioException("No se pudo leer el archivo");
+        }
     }
 
     @GetMapping("/listas")

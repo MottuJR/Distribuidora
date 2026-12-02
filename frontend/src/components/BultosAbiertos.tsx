@@ -53,9 +53,12 @@ export function BultosAbiertos({ filas, cargando, titulo, onCompletar }: Props) 
   if (onCompletar) {
     columnas.push({
       width: 120,
-      render: (_, f) => (
-        <Button size="small" icon={<PlusOutlined />} onClick={() => onCompletar(f)}>Completar</Button>
-      ),
+      render: (_, f) =>
+        f.pedidosCerrados ? (
+          <Tag>Pedidos cerrados</Tag>
+        ) : (
+          <Button size="small" icon={<PlusOutlined />} onClick={() => onCompletar(f)}>Completar</Button>
+        ),
     });
   }
 

@@ -25,6 +25,14 @@ public interface PedidoRepository extends JpaRepository<Pedido, Long> {
     @Query("select p from Pedido p join fetch p.cliente join fetch p.vendedor left join fetch p.items where p.id = :id")
     Optional<Pedido> findConItems(@Param("id") Long id);
 
+    @Query("""
+            select new com.distribuidora.pedidos.dto.LineaDeItem(i.itemLista.id, p.id, c.nombre, i.cantidadTotal)
+            from ItemPedido i join i.pedido p join p.cliente c
+            where i.itemLista.id in :ids and p.estado <> com.distribuidora.pedidos.EstadoPedido.CANCELADO
+            order by p.id
+            """)
+    List<com.distribuidora.pedidos.dto.LineaDeItem> lineasDeItems(@Param("ids") java.util.Collection<Long> ids);
+
     /** Unidades pedidas por ítem de las listas vigentes (sin cancelados), y en cuántos pedidos. */
     @Query("""
             select i.itemLista.id, sum(i.cantidadTotal), count(distinct i.pedido.id) from ItemPedido i

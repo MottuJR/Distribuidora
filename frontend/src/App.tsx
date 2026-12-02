@@ -18,6 +18,8 @@ import { PedidoFormPage } from './pages/PedidoFormPage';
 import { RemitoPage } from './pages/RemitoPage';
 import { CobrosPage } from './pages/CobrosPage';
 import { CuentasPage } from './pages/CuentasPage';
+import { ComprasPage } from './pages/ComprasPage';
+import { CompraPage } from './pages/CompraPage';
 import { UsuariosPage } from './pages/UsuariosPage';
 
 // seccion: la entrada de NAV_ITEMS de la que toma los roles (por defecto, la misma ruta).
@@ -44,6 +46,8 @@ export default function App() {
           <Route path="/pedidos/:id" element={protegida('/pedidos/:id', <PedidoFormPage />, '/pedidos')} />
           <Route path="/pedidos/:id/remito" element={protegida('/pedidos/:id/remito', <RemitoPage />, '/pedidos')} />
           <Route path="/cobros" element={protegida('/cobros', <CobrosPage />)} />
+          <Route path="/compras" element={protegida('/compras', <ComprasPage />)} />
+          <Route path="/compras/:id" element={protegida('/compras/:id', <CompraPage />, '/compras')} />
           <Route path="/cuentas" element={protegida('/cuentas', <CuentasPage />)} />
           <Route path="/clientes" element={protegida('/clientes', <ClientesPage />)} />
           <Route path="/listas" element={protegida('/listas', <ListasPage />)} />

@@ -46,11 +46,14 @@ public class ListaService {
     private final AuditoriaService auditoriaService;
     private final PrecioService precioService;
     private final ConfiguracionService configuracionService;
+    private final ArchivoListaRepository archivoRepository;
 
     public ListaService(ListaProveedorRepository listaRepository, ItemListaRepository itemRepository,
+                        ArchivoListaRepository archivoRepository,
                         LectorListaExcel lector, ProveedorService proveedorService, ProductoService productoService,
                         UsuarioRepository usuarioRepository, AuditoriaService auditoriaService,
                         PrecioService precioService, ConfiguracionService configuracionService) {
+        this.archivoRepository = archivoRepository;
         this.precioService = precioService;
         this.configuracionService = configuracionService;
         this.listaRepository = listaRepository;
@@ -113,9 +116,10 @@ public class ListaService {
      * actualiza cada producto del catálogo. Las filas con error se ignoran (ya se mostraron en la vista previa).
      */
     @Transactional
-    public ResultadoImportacion confirmar(Long proveedorId, InputStream archivo, String nombreArchivo, String emailUsuario) {
+    public ResultadoImportacion confirmar(Long proveedorId, byte[] archivo, String nombreArchivo, String contentType,
+                                          String emailUsuario) {
         Proveedor proveedor = proveedorService.obtener(proveedorId);
-        LectorListaExcel.Resultado leido = lector.leer(archivo);
+        LectorListaExcel.Resultado leido = lector.leer(new java.io.ByteArrayInputStream(archivo));
         Map<String, Producto> existentes = productoService.buscarPorCodigos(proveedorId, codigos(leido.filas()));
 
         Long retiradaId = listaRepository.findByProveedorIdAndEstado(proveedorId, EstadoLista.VIGENTE)
@@ -140,6 +144,7 @@ public class ListaService {
             items.add(new ItemLista(lista, producto, fila));
         }
         itemRepository.saveAll(items);
+        archivoRepository.save(new ArchivoLista(lista.getId(), nombreArchivo, contentType, archivo));
 
         auditoriaService.registrar(emailUsuario, "Lista", lista.getId(), AccionAuditoria.CREAR,
                 "Lista de " + proveedor.getNombre() + ": " + items.size() + " productos (" + nuevos + " nuevos)"
@@ -147,6 +152,30 @@ public class ListaService {
 
         return new ResultadoImportacion(ListaResponse.from(lista, items.size()), nuevos, items.size() - nuevos,
                 leido.errores().size(), retiradaId);
+    }
+
+    // --- Para el módulo de compras ---
+
+    @Transactional(readOnly = true)
+    public List<ListaProveedor> vigentes() {
+        return listaRepository.findAllConProveedor().stream().filter(l -> l.getEstado() == EstadoLista.VIGENTE).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public ListaProveedor lista(Long id) {
+        return obtener(id);
+    }
+
+    /** Ítems de una lista con su producto (y categoría) cargados. */
+    @Transactional(readOnly = true)
+    public List<ItemLista> itemsDe(Long listaId) {
+        return itemRepository.findByListaId(listaId);
+    }
+
+    /** El Excel original de la lista (las importadas antes de guardarlo no lo tienen). */
+    @Transactional(readOnly = true)
+    public Optional<ArchivoLista> archivo(Long listaId) {
+        return archivoRepository.findById(listaId);
     }
 
     @Transactional
@@ -259,7 +288,7 @@ public class ListaService {
                 i.getRubro(),
                 p.getCategoria() != null ? p.getCategoria().getId() : null,
                 p.getCategoria() != null ? p.getCategoria().getNombre() : null,
-                p.getEstadoRevision(), incluirCostos ? mejor : null, mismos.size());
+                p.getEstadoRevision(), incluirCostos ? mejor : null, mismos.size(), i.getLista().isPedidosCerrados());
     }
 
     private static FilaPrevia previa(FilaLista fila, Producto p) {
