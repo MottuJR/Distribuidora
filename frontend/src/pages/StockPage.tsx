@@ -3,7 +3,8 @@ import {
   Button, Card, Col, Drawer, Flex, Form, Input, InputNumber, Modal, Radio, Row, Select, Space, Statistic, Switch, Table, Tag,
   Tooltip, Typography, message,
 } from 'antd';
-import { EditOutlined, HistoryOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { EditOutlined, HistoryOutlined, IdcardOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { ConsumoModal } from '../components/ConsumoModal';
 import type { ColumnsType } from 'antd/es/table';
 import { Link } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
@@ -17,6 +18,7 @@ const TIPOS: Record<TipoMovimientoStock, { label: string; color: string }> = {
   COMPRA: { label: 'Sobrante de compra', color: 'blue' },
   PEDIDO: { label: 'Pedido', color: 'purple' },
   AJUSTE: { label: 'Ajuste', color: 'orange' },
+  CONSUMO: { label: 'Empleado', color: 'magenta' },
 };
 
 /** "14 u. (1 bulto + 2 u.)" */
@@ -40,6 +42,7 @@ export function StockPage() {
   const [verAgotados, setVerAgotados] = useState(false);
 
   const [ajuste, setAjuste] = useState<Ajuste | null>(null);
+  const [sacando, setSacando] = useState<ItemStock | null>(null);
   const [form] = Form.useForm<{ sentido: 'ENTRA' | 'SALE'; cantidad: number; motivo: string }>();
   const [guardando, setGuardando] = useState(false);
 
@@ -133,13 +136,18 @@ export function StockPage() {
     { title: 'Precio venta unidad', dataIndex: 'precioUnitario', align: 'right', render: formatearPesos },
     { title: 'Último movimiento', dataIndex: 'actualizado', render: formatearFecha },
     {
-      width: 100,
+      width: 130,
       render: (_, s) => (
         <Space size={0}>
-          <Tooltip title="Ajustar (conteo, rotura, consumo)">
+          <Tooltip title="Ajustar (conteo, rotura)">
             <Button type="text" icon={<EditOutlined />}
               onClick={() => abrirAjuste({ productoId: s.productoId, nombre: s.nombre, hay: s.cantidad })} />
           </Tooltip>
+          {s.cantidad > 0 && (
+            <Tooltip title="Lo sacó un empleado">
+              <Button type="text" icon={<IdcardOutlined />} onClick={() => setSacando(s)} />
+            </Tooltip>
+          )}
           <Tooltip title="Historial">
             <Button type="text" icon={<HistoryOutlined />} onClick={() => verHistorial(s)} />
           </Tooltip>
@@ -244,6 +252,8 @@ export function StockPage() {
           <Table size="small" columns={columnasMovimientos} dataSource={historial.movimientos} rowKey="id" pagination={false} />
         )}
       </Drawer>
+      <ConsumoModal open={sacando != null} producto={sacando ?? undefined} onCerrar={() => setSacando(null)}
+        onRegistrado={() => { setSacando(null); cargar(); }} />
     </AppLayout>
   );
 }

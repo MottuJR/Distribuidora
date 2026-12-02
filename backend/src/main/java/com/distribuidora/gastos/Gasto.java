@@ -49,6 +49,19 @@ public class Gasto extends Auditable {
     @JoinColumn(name = "cuenta_id")
     private CuentaDestino cuenta;
 
+    /** A quién se le pagó, si es un sueldo o adelanto. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "empleado_id")
+    private Usuario empleado;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "tipo_pago", length = 20)
+    private TipoPago tipoPago;
+
+    /** Parte del pago cubierta con consumos descontados (en mano = monto - descuento). */
+    @Column(name = "descuento_consumos", nullable = false, precision = 14, scale = 2)
+    private BigDecimal descuentoConsumos = BigDecimal.ZERO;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "usuario_id")
     private Usuario usuario;
@@ -76,6 +89,19 @@ public class Gasto extends Auditable {
         this.cuenta = medio == MedioGasto.TRANSFERENCIA ? cuenta : null;
     }
 
+    public void asignarEmpleado(Usuario empleado, TipoPago tipoPago) {
+        this.empleado = empleado;
+        this.tipoPago = empleado != null ? tipoPago : null;
+    }
+
+    public void setDescuentoConsumos(BigDecimal descuentoConsumos) {
+        this.descuentoConsumos = descuentoConsumos;
+    }
+
+    public BigDecimal getEnMano() {
+        return monto.subtract(descuentoConsumos);
+    }
+
     public void anular(String motivo) {
         this.anulado = true;
         this.motivoAnulacion = motivo;
@@ -89,6 +115,9 @@ public class Gasto extends Auditable {
     public MedioGasto getMedio() { return medio; }
     public CuentaDestino getCuenta() { return cuenta; }
     public Usuario getUsuario() { return usuario; }
+    public Usuario getEmpleado() { return empleado; }
+    public TipoPago getTipoPago() { return tipoPago; }
+    public BigDecimal getDescuentoConsumos() { return descuentoConsumos; }
     public boolean isAnulado() { return anulado; }
     public String getMotivoAnulacion() { return motivoAnulacion; }
 }

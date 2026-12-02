@@ -115,8 +115,8 @@ public class ReporteService {
                     GROUP BY 1
                 ), gastado AS (
                     SELECT date_trunc(:unidad, g.fecha)::date AS inicio, sum(g.monto) AS gastos
-                    FROM gastos g
-                    WHERE NOT g.anulado AND g.fecha BETWEEN :desde AND :hasta
+                    FROM gastos_efectivos g
+                    WHERE g.fecha BETWEEN :desde AND :hasta
                     GROUP BY 1
                 )
                 SELECT pe.inicio, coalesce(ga.gastos, 0) AS gastos, coalesce(v.vendido, 0) AS vendido, coalesce(v.costo, 0) AS costo,
@@ -184,10 +184,10 @@ public class ReporteService {
 
     private List<Grupo> gastosPorCategoria(MapSqlParameterSource p) {
         return jdbc.query("""
-                SELECT cg.nombre, sum(g.monto) AS monto, count(*) AS cantidad
-                FROM gastos g JOIN categorias_gasto cg ON cg.id = g.categoria_id
-                WHERE NOT g.anulado AND g.fecha BETWEEN :desde AND :hasta
-                GROUP BY cg.nombre
+                SELECT g.categoria AS nombre, sum(g.monto) AS monto, count(*) AS cantidad
+                FROM gastos_efectivos g
+                WHERE g.fecha BETWEEN :desde AND :hasta
+                GROUP BY g.categoria
                 ORDER BY monto DESC
                 """, p, (rs, n) -> new Grupo(rs.getString("nombre"), plata(rs, "monto"), BigDecimal.ZERO, rs.getLong("cantidad")));
     }

@@ -35,6 +35,10 @@ public class Usuario extends Auditable {
     @Column(nullable = false)
     private boolean activo = true;
 
+    /** Margen (%) sobre el costo de lo que saca del depósito. 0 = al costo. */
+    @Column(name = "margen_consumo", nullable = false, precision = 6, scale = 2)
+    private java.math.BigDecimal margenConsumo = java.math.BigDecimal.ZERO;
+
     protected Usuario() {
     }
 
@@ -80,6 +84,14 @@ public class Usuario extends Auditable {
 
     public void setRol(Rol rol) {
         this.rol = rol;
+    }
+
+    public java.math.BigDecimal getMargenConsumo() {
+        return margenConsumo;
+    }
+
+    public void setMargenConsumo(java.math.BigDecimal margenConsumo) {
+        this.margenConsumo = margenConsumo;
     }
 
     public boolean isActivo() {

@@ -1,6 +1,6 @@
 # Sistema Distribuidora — Documento de diseño
 
-Estado: v0.7 (2026-12-02). Implementado: 3.6 Stock del depósito, 3.1 Proveedores y listas, 3.2 Catálogo, 3.3 Precios de venta, 3.4 Pedidos (sin EN_REPARTO todavía), 3.7 Clientes y cuenta corriente, 3.8 Cobros, 3.5 Cierre de pedidos y compra al proveedor (falta la recepción). Basado en el ERP de panadería (`MottuJR/ERP`): mismo stack y arquitectura.
+Estado: v0.8 (2026-12-02). Implementado: 3.9 Empleados (pagos y consumos; sin sueldo devengado), 3.10 Gastos y reportes, 3.6 Stock del depósito, 3.1 Proveedores y listas, 3.2 Catálogo, 3.3 Precios de venta, 3.4 Pedidos (sin EN_REPARTO todavía), 3.7 Clientes y cuenta corriente, 3.8 Cobros, 3.5 Cierre de pedidos y compra al proveedor (falta la recepción). Basado en el ERP de panadería (`MottuJR/ERP`): mismo stack y arquitectura.
 
 ## 1. Flujo semanal del negocio
 
@@ -99,6 +99,7 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 - Pago **semanal**. Cuenta por empleado con movimientos: sueldo devengado, pagos, adelantos, deudas, **consumos de depósito**.
 - Los consumos se anotan; el dueño decide si los descuenta o los anula (con trazabilidad, nada se borra).
 - Los pagos y descuentos impactan en ingresos/egresos.
+- Implementado: cada empleado es un usuario (no cliente). Los pagos son gastos de la categoría de sueldos con empleado y tipo (sueldo o adelanto). Los consumos salen **solo del stock del depósito**, valuados al costo + un margen por empleado (hoy 0). Estados: pendiente → descontado (en un pago; si el pago se anula vuelve a pendiente), bonificado (cuenta como gasto al costo) o anulado (vuelve al depósito). Cada empleado ve su cuenta en "Mi cuenta". Falta: sueldo devengado (cuánto le corresponde por semana).
 
 ### 3.10 Gastos y finanzas
 - Gastos con categoría (transporte, luz, alquiler, etc.), fecha, monto, medio de pago.

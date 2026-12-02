@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Button, Card, Col, DatePicker, Divider, Flex, Form, Input, InputNumber, Modal, Radio, Row, Select, Space, Statistic, Switch,
+  Button, Card, Checkbox, Col, DatePicker, Divider, Flex, Form, Input, InputNumber, Modal, Radio, Row, Select, Space, Statistic, Switch,
   Table, Tag, Tooltip, Typography, message,
 } from 'antd';
 import { EditOutlined, PlusOutlined, StopOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { type Dayjs } from 'dayjs';
+import { useSearchParams } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
 import {
-  MEDIOS_GASTO, actualizarGasto, anularGasto, buscarGastos, crearCategoriaGasto, crearGasto, listarCategoriasGasto,
-  type CategoriaGasto, type Gasto, type MedioGasto,
+  MEDIOS_GASTO, TIPOS_PAGO, actualizarGasto, anularGasto, buscarGastos, crearCategoriaGasto, crearGasto, listarCategoriasGasto,
+  type CategoriaGasto, type Gasto, type MedioGasto, type TipoPago,
 } from '../api/gastos';
+import { cuentaDeEmpleado, listarEmpleados, type Consumo, type Empleado } from '../api/empleados';
 import { listarCuentas } from '../api/cobros';
 import { mensajeDeError } from '../api/client';
 import { ItemMovil } from '../components/ItemMovil';
@@ -25,6 +27,9 @@ interface FormGasto {
   monto: number;
   medio: MedioGasto;
   cuentaId?: number;
+  empleadoId?: number;
+  tipoPago?: TipoPago;
+  consumoIds?: number[];
 }
 
 const fechaCorta = (f: string) => dayjs(f).format('DD/MM/YYYY');
@@ -49,6 +54,17 @@ export function GastosPage() {
   const [anulando, setAnulando] = useState<Gasto | null>(null);
   const [motivo, setMotivo] = useState('');
 
+  // Sueldos y adelantos: a qué empleado, y qué consumos pendientes se le descuentan.
+  const [empleados, setEmpleados] = useState<Empleado[]>([]);
+  const [pendientes, setPendientes] = useState<Consumo[]>([]);
+  const categoriaElegida = Form.useWatch('categoriaId', form);
+  const empleadoElegido = Form.useWatch('empleadoId', form);
+  const montoElegido = Form.useWatch('monto', form) ?? 0;
+  const consumosElegidos = Form.useWatch('consumoIds', form) ?? [];
+  const esSueldo = categorias.find((c) => c.id === categoriaElegida)?.esSueldo ?? false;
+  const descuento = pendientes.filter((c) => consumosElegidos.includes(c.id)).reduce((s, c) => s + c.total, 0);
+  const [params, setParams] = useSearchParams();
+
   const cargar = useCallback(() => {
     setCargando(true);
     buscarGastos(rango[0].format('YYYY-MM-DD'), rango[1].format('YYYY-MM-DD'), categoriaId)
@@ -60,7 +76,43 @@ export function GastosPage() {
   useEffect(() => {
     listarCategoriasGasto().then(setCategorias).catch(() => undefined);
     listarCuentas().then(setCuentas).catch(() => undefined);
+    listarEmpleados().then(setEmpleados).catch(() => undefined);
   }, []);
+
+  // Al elegir el empleado (cargando un pago nuevo) se traen sus consumos pendientes para descontar.
+  useEffect(() => {
+    if (!modalAbierto || editando || !esSueldo || !empleadoElegido) {
+      setPendientes([]);
+      return;
+    }
+    cuentaDeEmpleado(empleadoElegido)
+      .then((c) => setPendientes(c.consumos.filter((x) => x.estado === 'PENDIENTE')))
+      .catch(() => setPendientes([]));
+  }, [modalAbierto, editando, esSueldo, empleadoElegido]);
+
+  // Desde la ficha del empleado: /gastos?pagar=ID abre el pago ya armado.
+  useEffect(() => {
+    const pagar = Number(params.get('pagar'));
+    const sueldos = categorias.find((c) => c.esSueldo && c.activa);
+    if (!pagar || !sueldos) return;
+    setParams({}, { replace: true });
+    setEditando(null);
+    const nombre = empleados.find((e) => e.id === pagar)?.nombre ?? '';
+    form.setFieldsValue({
+      fecha: dayjs(), categoriaId: sueldos.id, descripcion: `Sueldo ${nombre}`.trim(), monto: undefined, medio: 'EFECTIVO',
+      cuentaId: undefined, empleadoId: pagar, tipoPago: 'SUELDO', consumoIds: [],
+    });
+    setModalAbierto(true);
+  }, [params, setParams, categorias, empleados, form]);
+
+  function cambiosDelForm(cambios: Partial<FormGasto>, v: FormGasto) {
+    if (!('empleadoId' in cambios || 'tipoPago' in cambios)) return;
+    if ('empleadoId' in cambios) form.setFieldValue('consumoIds', []);
+    // Detalle automático mientras no lo hayan escrito a mano.
+    const automatico = !v.descripcion || /^(Sueldo|Adelanto)( |$)/.test(v.descripcion);
+    const nombre = empleados.find((e) => e.id === v.empleadoId)?.nombre;
+    if (automatico && v.tipoPago) form.setFieldValue('descripcion', `${TIPOS_PAGO[v.tipoPago]}${nombre ? ' ' + nombre : ''}`);
+  }
 
   const visibles = gastos.filter((g) => verAnulados || !g.anulado);
   const validos = gastos.filter((g) => !g.anulado);
@@ -74,8 +126,14 @@ export function GastosPage() {
   function abrir(g: Gasto | null) {
     setEditando(g);
     form.setFieldsValue(g
-      ? { fecha: dayjs(g.fecha), categoriaId: g.categoriaId, descripcion: g.descripcion, monto: g.monto, medio: g.medio, cuentaId: g.cuentaId ?? undefined }
-      : { fecha: dayjs(), categoriaId: undefined, descripcion: '', monto: undefined, medio: 'EFECTIVO', cuentaId: undefined });
+      ? {
+        fecha: dayjs(g.fecha), categoriaId: g.categoriaId, descripcion: g.descripcion, monto: g.monto, medio: g.medio,
+        cuentaId: g.cuentaId ?? undefined, empleadoId: g.empleadoId ?? undefined, tipoPago: g.tipoPago ?? undefined, consumoIds: [],
+      }
+      : {
+        fecha: dayjs(), categoriaId: undefined, descripcion: '', monto: undefined, medio: 'EFECTIVO', cuentaId: undefined,
+        empleadoId: undefined, tipoPago: 'SUELDO', consumoIds: [],
+      });
     setModalAbierto(true);
   }
 
@@ -85,6 +143,9 @@ export function GastosPage() {
     const payload = {
       fecha: v.fecha.format('YYYY-MM-DD'), categoriaId: v.categoriaId, descripcion: v.descripcion, monto: v.monto, medio: v.medio,
       cuentaId: v.medio === 'TRANSFERENCIA' ? v.cuentaId ?? null : null,
+      empleadoId: esSueldo ? v.empleadoId ?? null : null,
+      tipoPago: esSueldo ? v.tipoPago ?? null : null,
+      consumoIds: esSueldo && !editando ? v.consumoIds ?? [] : [],
     };
     try {
       if (editando) await actualizarGasto(editando.id, payload);
@@ -136,7 +197,15 @@ export function GastosPage() {
   const columnas: ColumnsType<Gasto> = [
     { title: 'Fecha', dataIndex: 'fecha', render: fechaCorta, width: 110 },
     { title: 'Categoría', dataIndex: 'categoriaNombre' },
-    { title: 'Detalle', dataIndex: 'descripcion' },
+    {
+      title: 'Detalle',
+      render: (_, g) => (
+        <>
+          {g.descripcion}
+          {g.empleadoNombre && <Tag color="purple" style={{ marginLeft: 6 }}>{g.empleadoNombre}</Tag>}
+        </>
+      ),
+    },
     {
       title: 'Medio',
       render: (_, g) => [MEDIOS_GASTO[g.medio], g.cuentaNombre].filter(Boolean).join(' · '),
@@ -145,7 +214,16 @@ export function GastosPage() {
       title: 'Monto',
       dataIndex: 'monto',
       align: 'right',
-      render: (m: number, g) => (g.anulado ? <Typography.Text delete type="secondary">{formatearPesos(m)}</Typography.Text> : <b>{formatearPesos(m)}</b>),
+      render: (m: number, g) => (g.anulado ? <Typography.Text delete type="secondary">{formatearPesos(m)}</Typography.Text> : (
+        <>
+          <b>{formatearPesos(m)}</b>
+          {g.descuentoConsumos > 0 && (
+            <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              En mano {formatearPesos(g.enMano)} (−{formatearPesos(g.descuentoConsumos)} consumos)
+            </Typography.Text></div>
+          )}
+        </>
+      )),
     },
     { title: 'Cargó', dataIndex: 'usuarioNombre' },
     {
@@ -187,7 +265,8 @@ export function GastosPage() {
             : visibles.map((g) => (
               <ItemMovil key={g.id} onClick={() => !g.anulado && abrir(g)}
                 titulo={<>{g.descripcion} {g.anulado && <Tag color="red">Anulado</Tag>}</>}
-                detalle={`${fechaCorta(g.fecha)} · ${g.categoriaNombre} · ${[MEDIOS_GASTO[g.medio], g.cuentaNombre].filter(Boolean).join(' ')}`}
+                detalle={`${fechaCorta(g.fecha)} · ${g.empleadoNombre ?? g.categoriaNombre} · ${[MEDIOS_GASTO[g.medio], g.cuentaNombre].filter(Boolean).join(' ')}`
+                  + (g.descuentoConsumos > 0 ? ` · en mano ${formatearPesos(g.enMano)}` : '')}
                 accion={<Flex align="center">
                   <Typography.Text strong delete={g.anulado}>{formatearPesos(g.monto)}</Typography.Text>
                   {!g.anulado && <Button type="text" danger icon={<StopOutlined />}
@@ -202,7 +281,7 @@ export function GastosPage() {
 
       <Modal open={modalAbierto} title={editando ? 'Editar gasto' : 'Cargar gasto'} okText="Guardar" cancelText="Volver"
         confirmLoading={guardando} onOk={guardar} onCancel={() => setModalAbierto(false)} destroyOnHidden>
-        <Form form={form} layout="vertical">
+        <Form form={form} layout="vertical" onValuesChange={cambiosDelForm}>
           <Flex gap={12} wrap>
             <Form.Item name="fecha" label="Fecha" rules={[{ required: true, message: 'Elegí la fecha' }]}>
               <DatePicker format="DD/MM/YYYY" allowClear={false} disabledDate={(d) => d.isAfter(dayjs(), 'day')} />
@@ -226,6 +305,49 @@ export function GastosPage() {
                 </>
               )} />
           </Form.Item>
+          {esSueldo && (
+            <>
+              <Flex gap={12} wrap>
+                <Form.Item name="empleadoId" label="Empleado" rules={[{ required: true, message: 'Elegí a quién' }]} style={{ flex: 1, minWidth: 200 }}>
+                  <Select showSearch optionFilterProp="label" placeholder="A quién se le pagó"
+                    options={empleados.filter((e) => e.activo || e.id === empleadoElegido).map((e) => ({ value: e.id, label: e.nombre }))} />
+                </Form.Item>
+                <Form.Item name="tipoPago" label="Qué es" rules={[{ required: true }]}>
+                  <Radio.Group optionType="button" options={Object.entries(TIPOS_PAGO).map(([value, label]) => ({ value, label }))} />
+                </Form.Item>
+              </Flex>
+              {pendientes.length > 0 && (
+                <Card size="small" style={{ marginBottom: 16, background: '#fffbe6', borderColor: '#ffe58f' }}
+                  title="Sacó del depósito y lo debe: ¿se lo descontás?">
+                  <Form.Item name="consumoIds" style={{ marginBottom: 8 }}>
+                    <Checkbox.Group style={{ display: 'flex', flexDirection: 'column', gap: 4 }}
+                      options={pendientes.map((c) => ({
+                        value: c.id,
+                        label: `${fechaCorta(c.fecha)} · ${c.cantidad} × ${c.productoNombre} · ${formatearPesos(c.total)}`,
+                      }))} />
+                  </Form.Item>
+                  <Flex gap={8} wrap>
+                    <Button size="small" onClick={() => form.setFieldValue('consumoIds', pendientes.map((c) => c.id))}>Todos</Button>
+                    <Button size="small" onClick={() => form.setFieldValue('consumoIds', [])}>Ninguno</Button>
+                  </Flex>
+                  {descuento > 0 && (
+                    <Typography.Paragraph style={{ margin: '8px 0 0' }}>
+                      Se descuenta <b>{formatearPesos(descuento)}</b> · En mano: <b style={{ color: montoElegido - descuento < 0 ? '#cf1322' : undefined }}>
+                        {formatearPesos(montoElegido - descuento)}</b>
+                    </Typography.Paragraph>
+                  )}
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    Lo que no descontás sigue pendiente. Para regalarlo, bonificalo desde Empleados.
+                  </Typography.Text>
+                </Card>
+              )}
+              {editando && editando.descuentoConsumos > 0 && (
+                <Typography.Paragraph type="secondary">
+                  En este pago se descontaron {formatearPesos(editando.descuentoConsumos)} de consumos.
+                </Typography.Paragraph>
+              )}
+            </>
+          )}
           <Form.Item name="descripcion" label="Detalle" rules={[{ required: true, whitespace: true, message: 'Contá qué fue' }]}>
             <Input maxLength={300} placeholder="Ej: nafta camioneta, sueldo semana de Juan, alquiler depósito" />
           </Form.Item>

@@ -3,7 +3,7 @@ import { Card, Col, Flex, Row, Typography } from 'antd';
 import {
   AuditOutlined, BankOutlined, DollarOutlined, FileExcelOutlined, InboxOutlined, SettingOutlined, ShopOutlined,
   ShoppingCartOutlined, ShoppingOutlined, TagsOutlined, TeamOutlined, UnorderedListOutlined, UserOutlined,
-  AppstoreOutlined, BarChartOutlined, WalletOutlined,
+  AppstoreOutlined, BarChartOutlined, WalletOutlined, IdcardOutlined, SolutionOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
@@ -51,6 +51,8 @@ const GRUPOS: { titulo: string; color: string; accesos: Acceso[] }[] = [
     color: '#722ed1',
     accesos: [
       { key: '/gastos', icono: <WalletOutlined />, descripcion: 'Combustible, sueldos, alquiler y demás' },
+      { key: '/empleados', icono: <IdcardOutlined />, descripcion: 'Pagos, lo que sacan del depósito y lo que deben' },
+      { key: '/mi-cuenta', icono: <SolutionOutlined />, descripcion: 'Lo que te pagaron y lo que sacaste' },
       { key: '/reportes', icono: <BarChartOutlined />, descripcion: 'Gráficos de ventas, ganancia y qué conviene' },
       { key: '/cuentas', icono: <BankOutlined />, descripcion: 'Cuentas para transferencias' },
       { key: '/configuracion', icono: <SettingOutlined />, descripcion: 'Margen general' },

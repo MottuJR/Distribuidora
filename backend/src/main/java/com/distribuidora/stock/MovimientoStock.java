@@ -48,6 +48,9 @@ public class MovimientoStock {
     @Column(name = "pedido_id")
     private Long pedidoId;
 
+    @Column(name = "consumo_id")
+    private Long consumoId;
+
     @Column(length = 300)
     private String motivo;
 
@@ -78,6 +81,8 @@ public class MovimientoStock {
     public int getSaldo() { return saldo; }
     public Long getCompraId() { return compraId; }
     public Long getPedidoId() { return pedidoId; }
+    public Long getConsumoId() { return consumoId; }
+    public void setConsumoId(Long consumoId) { this.consumoId = consumoId; }
     public String getMotivo() { return motivo; }
     public Usuario getUsuario() { return usuario; }
 }

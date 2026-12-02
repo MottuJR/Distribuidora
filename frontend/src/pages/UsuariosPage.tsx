@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Button, Card, Flex, Form, Input, Modal, Select, Switch, Table, Tag, message } from 'antd';
-import { EditOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { Button, Card, Flex, Form, Input, Modal, Select, Switch, Table, Tag, Tooltip, message } from 'antd';
+import { EditOutlined, IdcardOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { useNavigate } from 'react-router-dom';
 import type { ColumnsType } from 'antd/es/table';
 import { AppLayout } from '../layout/AppLayout';
 import {
@@ -22,6 +23,7 @@ interface FormValues {
 }
 
 export function UsuariosPage() {
+  const navigate = useNavigate();
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [cargando, setCargando] = useState(true);
   const [busqueda, setBusqueda] = useState('');
@@ -114,8 +116,17 @@ export function UsuariosPage() {
     },
     {
       title: '',
-      width: 60,
-      render: (_, usuario) => <Button type="text" icon={<EditOutlined />} onClick={() => abrirEdicion(usuario)} />,
+      width: 100,
+      render: (_, usuario) => (
+        <>
+          <Button type="text" icon={<EditOutlined />} onClick={() => abrirEdicion(usuario)} />
+          {usuario.rol !== 'CLIENTE' && (
+            <Tooltip title="Pagos y lo que sacó del depósito">
+              <Button type="text" icon={<IdcardOutlined />} onClick={() => navigate(`/empleados?ver=${usuario.id}`)} />
+            </Tooltip>
+          )}
+        </>
+      ),
     },
   ];
 

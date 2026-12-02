@@ -21,6 +21,10 @@ public class CategoriaGasto {
     @Column(nullable = false)
     private boolean activa = true;
 
+    /** Pide a qué empleado se le pagó (sueldos y adelantos). */
+    @Column(name = "es_sueldo", nullable = false)
+    private boolean esSueldo;
+
     protected CategoriaGasto() {
     }
 
@@ -31,6 +35,8 @@ public class CategoriaGasto {
     public Long getId() { return id; }
     public String getNombre() { return nombre; }
     public boolean isActiva() { return activa; }
+    public boolean isEsSueldo() { return esSueldo; }
+    public void setEsSueldo(boolean esSueldo) { this.esSueldo = esSueldo; }
     public void setNombre(String nombre) { this.nombre = nombre; }
     public void setActiva(boolean activa) { this.activa = activa; }
 }

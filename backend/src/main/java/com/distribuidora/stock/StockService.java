@@ -123,6 +123,28 @@ public class StockService {
     }
 
     /**
+     * Un empleado saca unidades del depósito (delta negativo) o se anula el consumo y vuelven (positivo).
+     * Devuelve el producto y el costo unitario con que está en el depósito.
+     */
+    @Transactional
+    public PrecioStock moverPorConsumo(Long productoId, int delta, Long consumoId, String motivo, String emailUsuario) {
+        Stock stock = stockRepository.findParaMover(productoId)
+                .orElseThrow(() -> new ValidacionNegocioException("Ese producto no está en el depósito"));
+        if (stock.getCantidad() + delta < 0) {
+            throw new ValidacionNegocioException("De " + stock.getProducto().getNombre() + " quedan "
+                    + stock.getCantidad() + " u. en el depósito");
+        }
+        stock.mover(delta);
+        stockRepository.save(stock);
+        MovimientoStock movimiento = new MovimientoStock(stock.getProducto(), TipoMovimientoStock.CONSUMO, delta,
+                stock.getCantidad(), null, null, motivo, usuario(emailUsuario));
+        movimiento.setConsumoId(consumoId);
+        movimientoRepository.save(movimiento);
+        return new PrecioStock(stock.getProducto(), stock.getPresentacion(), stock.getUnidadesPorBulto(), null,
+                stock.getCostoUnitario());
+    }
+
+    /**
      * Ajuste a mano (conteo, rotura, consumo, algo que ya estaba en el depósito). Si el producto
      * todavía no tiene stock, entra con los datos de su última lista.
      */

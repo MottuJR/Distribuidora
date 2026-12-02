@@ -22,11 +22,13 @@ export const NAV_ITEMS: NavItem[] = [
   { key: '/categorias', label: 'Categorías', roles: ['DUENO', 'DEPOSITO'] },
   { key: '/proveedores', label: 'Proveedores', roles: ['DUENO', 'DEPOSITO'] },
   { key: '/gastos', label: 'Gastos', roles: ['DUENO'] },
+  { key: '/empleados', label: 'Empleados', roles: ['DUENO'] },
   { key: '/reportes', label: 'Reportes', roles: ['DUENO'] },
   { key: '/cuentas', label: 'Cuentas', roles: ['DUENO'] },
   { key: '/configuracion', label: 'Configuración', roles: ['DUENO'] },
   { key: '/auditoria', label: 'Auditoría', roles: ['DUENO'] },
   { key: '/usuarios', label: 'Usuarios', roles: ['DUENO'] },
+  { key: '/mi-cuenta', label: 'Mi cuenta', roles: ['DEPOSITO', 'VENDEDOR'] },
 ];
 
 // Destino de redirect cuando el usuario entra a una ruta que no le corresponde (o hace login):

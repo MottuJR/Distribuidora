@@ -1,5 +1,9 @@
 import { apiClient } from './client';
 
+export type TipoPago = 'SUELDO' | 'ADELANTO';
+
+export const TIPOS_PAGO: Record<TipoPago, string> = { SUELDO: 'Sueldo', ADELANTO: 'Adelanto' };
+
 export type MedioGasto = 'EFECTIVO' | 'TRANSFERENCIA' | 'OTRO';
 
 export const MEDIOS_GASTO: Record<MedioGasto, string> = {
@@ -21,12 +25,21 @@ export interface Gasto {
   usuarioNombre: string;
   anulado: boolean;
   motivoAnulacion: string | null;
+  empleadoId: number | null;
+  empleadoNombre: string | null;
+  tipoPago: TipoPago | null;
+  /** Parte del pago cubierta con consumos descontados. */
+  descuentoConsumos: number;
+  /** Lo que se le dio en mano: monto - descuentoConsumos. */
+  enMano: number;
 }
 
 export interface CategoriaGasto {
   id: number;
   nombre: string;
   activa: boolean;
+  /** Pide a qué empleado se le pagó. */
+  esSueldo: boolean;
 }
 
 export interface GastoPayload {
@@ -36,6 +49,10 @@ export interface GastoPayload {
   monto: number;
   medio: MedioGasto;
   cuentaId: number | null;
+  empleadoId?: number | null;
+  tipoPago?: TipoPago | null;
+  /** Consumos pendientes que se descuentan en este pago (solo al crear). */
+  consumoIds?: number[];
 }
 
 export async function buscarGastos(desde: string, hasta: string, categoriaId?: number): Promise<Gasto[]> {

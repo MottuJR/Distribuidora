@@ -367,7 +367,7 @@ export interface ItemStock {
   actualizado: string;
 }
 
-export type TipoMovimientoStock = 'COMPRA' | 'PEDIDO' | 'AJUSTE';
+export type TipoMovimientoStock = 'COMPRA' | 'PEDIDO' | 'AJUSTE' | 'CONSUMO';
 
 export interface MovimientoStock {
   id: number;

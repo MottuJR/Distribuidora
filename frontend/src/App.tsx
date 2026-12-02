@@ -22,6 +22,8 @@ import { ComprasPage } from './pages/ComprasPage';
 import { StockPage } from './pages/StockPage';
 import { ReportesPage } from './pages/ReportesPage';
 import { GastosPage } from './pages/GastosPage';
+import { EmpleadosPage } from './pages/EmpleadosPage';
+import { MiCuentaPage } from './pages/MiCuentaPage';
 import { CompraPage } from './pages/CompraPage';
 import { UsuariosPage } from './pages/UsuariosPage';
 
@@ -52,6 +54,8 @@ export default function App() {
           <Route path="/compras" element={protegida('/compras', <ComprasPage />)} />
           <Route path="/compras/:id" element={protegida('/compras/:id', <CompraPage />, '/compras')} />
           <Route path="/gastos" element={protegida('/gastos', <GastosPage />)} />
+          <Route path="/empleados" element={protegida('/empleados', <EmpleadosPage />)} />
+          <Route path="/mi-cuenta" element={protegida('/mi-cuenta', <MiCuentaPage />)} />
           <Route path="/reportes" element={protegida('/reportes', <ReportesPage />)} />
           <Route path="/stock" element={protegida('/stock', <StockPage />)} />
           <Route path="/cuentas" element={protegida('/cuentas', <CuentasPage />)} />
