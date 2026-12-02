@@ -151,8 +151,12 @@ class PedidoIT extends AbstractIntegrationTest {
         assertThat(json(mockMvc.perform(get("/api/pedidos").header("Authorization", v2))).findValues("id")
                 .stream().map(JsonNode::asLong)).doesNotContain(id);
         mockMvc.perform(get("/api/pedidos/" + id).header("Authorization", v2)).andExpect(status().isForbidden());
-        assertThat(json(mockMvc.perform(get("/api/pedidos?clienteId=" + clienteId).header("Authorization", admin))))
-                .hasSize(1);
+        JsonNode delDueno = json(mockMvc.perform(get("/api/pedidos?clienteId=" + clienteId).header("Authorization", admin)));
+        assertThat(delDueno).hasSize(1);
+        // El dueño ve el costo al proveedor; el vendedor no.
+        assertThat(delDueno.get(0).get("costoTotal").isNumber()).isTrue();
+        assertThat(json(mockMvc.perform(get("/api/pedidos").header("Authorization", v1))).get(0).get("costoTotal").isNull())
+                .isTrue();
 
         mockMvc.perform(post("/api/pedidos/" + id + "/entregar").header("Authorization", v1)).andExpect(status().isOk());
         mockMvc.perform(put("/api/pedidos/" + id).header("Authorization", v1).contentType("application/json")

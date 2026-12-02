@@ -48,6 +48,7 @@ public interface PedidoRepository extends JpaRepository<Pedido, Long> {
     @Query("select p from Pedido p join fetch p.vendedor where p.cliente.id = :clienteId and p.estado = com.distribuidora.pedidos.EstadoPedido.ENTREGADO")
     List<Pedido> entregadosDeCliente(@Param("clienteId") Long clienteId);
 
-    @Query("select p.id, count(i) from Pedido p join p.items i where p.id in :ids group by p.id")
-    List<Object[]> contarItems(@Param("ids") List<Long> ids);
+    /** Por pedido: cantidad de líneas y costo total (costo congelado × unidades). */
+    @Query("select p.id, count(i), sum(i.costoUnitario * i.cantidadTotal) from Pedido p join p.items i where p.id in :ids group by p.id")
+    List<Object[]> resumirItems(@Param("ids") List<Long> ids);
 }

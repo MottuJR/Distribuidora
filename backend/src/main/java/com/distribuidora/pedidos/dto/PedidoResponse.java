@@ -19,19 +19,21 @@ public record PedidoResponse(
         Instant fechaEntrega,
         String observaciones,
         BigDecimal total,
+        /** Lo que costó al proveedor (sin margen). Solo en los listados y nunca para el vendedor. */
+        BigDecimal costoTotal,
         long cantidadItems,
         List<ItemPedidoResponse> items
 ) {
 
-    public static PedidoResponse resumen(Pedido p, long cantidadItems) {
+    public static PedidoResponse resumen(Pedido p, long cantidadItems, BigDecimal costoTotal) {
         return new PedidoResponse(p.getId(), p.getCliente().getId(), p.getCliente().getNombre(), p.getVendedor().getId(),
                 p.getVendedor().getNombre(), p.getEstado(), p.getFecha(), p.getFechaEntrega(), p.getObservaciones(),
-                p.getTotal(), cantidadItems, List.of());
+                p.getTotal(), costoTotal, cantidadItems, List.of());
     }
 
     public static PedidoResponse detalle(Pedido p) {
         return new PedidoResponse(p.getId(), p.getCliente().getId(), p.getCliente().getNombre(), p.getVendedor().getId(),
                 p.getVendedor().getNombre(), p.getEstado(), p.getFecha(), p.getFechaEntrega(), p.getObservaciones(),
-                p.getTotal(), p.getItems().size(), p.getItems().stream().map(ItemPedidoResponse::from).toList());
+                p.getTotal(), null, p.getItems().size(), p.getItems().stream().map(ItemPedidoResponse::from).toList());
     }
 }

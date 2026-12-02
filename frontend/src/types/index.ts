@@ -210,6 +210,8 @@ export interface Pedido {
   fechaEntrega: string | null;
   observaciones: string | null;
   total: number;
+  /** Costo al proveedor (sin margen). Viene en los listados y es null para el vendedor. */
+  costoTotal: number | null;
   cantidadItems: number;
   items: ItemPedido[];
 }

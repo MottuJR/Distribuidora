@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card, DatePicker, Flex, Popconfirm, Select, Space, Table, Tag, Tooltip, Typography, message } from 'antd';
+import { Button, Card, Col, DatePicker, Flex, Popconfirm, Row, Select, Space, Statistic, Table, Tag, Tooltip, Typography, message } from 'antd';
 import { CheckOutlined, CloseOutlined, EditOutlined, EyeOutlined, FileTextOutlined, PlusOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -18,6 +18,8 @@ export function PedidosPage() {
   const navigate = useNavigate();
   const { hasRole } = useAuth();
   const puedeTomar = hasRole('DUENO', 'VENDEDOR');
+  // El vendedor no ve costos: el backend se los manda en null.
+  const verCostos = hasRole('DUENO', 'DEPOSITO');
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -62,7 +64,10 @@ export function PedidosPage() {
   // Al entregar se ofrece cobrar en el momento; si no, queda en la cuenta corriente.
   const [cobrando, setCobrando] = useState<Pedido | null>(null);
 
-  const total = pedidos.filter((p) => p.estado !== 'CANCELADO').reduce((s, p) => s + p.total, 0);
+  const vigentes = pedidos.filter((p) => p.estado !== 'CANCELADO');
+  const total = vigentes.reduce((s, p) => s + p.total, 0);
+  const costo = vigentes.reduce((s, p) => s + (p.costoTotal ?? 0), 0);
+  const ganancia = total - costo;
 
   const columnas: ColumnsType<Pedido> = [
     { title: 'N°', dataIndex: 'id', width: 70 },
@@ -71,6 +76,16 @@ export function PedidosPage() {
     { title: 'Vendedor', dataIndex: 'vendedorNombre' },
     { title: 'Productos', dataIndex: 'cantidadItems', align: 'right' },
     { title: 'Total', dataIndex: 'total', align: 'right', render: (t: number) => <b>{formatearPesos(t)}</b> },
+    ...(verCostos
+      ? ([
+          { title: 'Costo', dataIndex: 'costoTotal', align: 'right', render: (c: number | null) => formatearPesos(c ?? 0) },
+          {
+            title: 'Ganancia',
+            align: 'right',
+            render: (_, p) => <Typography.Text type="success">{formatearPesos(p.total - (p.costoTotal ?? 0))}</Typography.Text>,
+          },
+        ] as ColumnsType<Pedido>)
+      : []),
     {
       title: 'Estado',
       dataIndex: 'estado',
@@ -130,6 +145,14 @@ export function PedidosPage() {
             {pedidos.length} pedidos · {formatearPesos(total)}
           </Typography.Text>
         </Flex>
+        {verCostos && (
+          <Row gutter={16} style={{ marginBottom: 16 }}>
+            <Col xs={12} md={6}><Statistic title="Vendido (precio de venta)" value={formatearPesos(total)} /></Col>
+            <Col xs={12} md={6}><Statistic title="Costo (lo que se paga al proveedor)" value={formatearPesos(costo)} /></Col>
+            <Col xs={12} md={6}><Statistic title="Ganancia" value={formatearPesos(ganancia)} styles={{ content: { color: '#3f8600' } }} /></Col>
+            <Col xs={12} md={6}><Statistic title="Margen sobre el costo" value={costo > 0 ? `${((ganancia / costo) * 100).toFixed(1)} %` : '—'} /></Col>
+          </Row>
+        )}
         <Table columns={columnas} dataSource={pedidos} rowKey="id" loading={cargando} pagination={{ pageSize: 50 }} />
       </Card>
       <div style={{ marginTop: 16 }}>

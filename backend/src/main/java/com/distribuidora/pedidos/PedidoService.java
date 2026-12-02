@@ -21,6 +21,8 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -61,12 +63,17 @@ public class PedidoService {
         Instant fin = hasta != null ? RangoFechas.finDelDia(hasta) : Instant.now().plusSeconds(86_400);
         List<Pedido> pedidos = pedidoRepository.buscar(clienteId, vendedorId, estado, inicio, fin);
         Map<Long, Long> cantidades = new HashMap<>();
+        Map<Long, BigDecimal> costos = new HashMap<>();
         if (!pedidos.isEmpty()) {
-            for (Object[] fila : pedidoRepository.contarItems(pedidos.stream().map(Pedido::getId).toList())) {
+            for (Object[] fila : pedidoRepository.resumirItems(pedidos.stream().map(Pedido::getId).toList())) {
                 cantidades.put((Long) fila[0], (Long) fila[1]);
+                costos.put((Long) fila[0], ((BigDecimal) fila[2]).setScale(2, RoundingMode.HALF_UP));
             }
         }
-        return pedidos.stream().map(p -> PedidoResponse.resumen(p, cantidades.getOrDefault(p.getId(), 0L))).toList();
+        // El vendedor no ve costos (igual que en la lista de la semana).
+        boolean verCostos = usuario.getRol() != Rol.VENDEDOR;
+        return pedidos.stream().map(p -> PedidoResponse.resumen(p, cantidades.getOrDefault(p.getId(), 0L),
+                verCostos ? costos.getOrDefault(p.getId(), BigDecimal.ZERO) : null)).toList();
     }
 
     @Transactional(readOnly = true)
