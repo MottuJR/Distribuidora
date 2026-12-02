@@ -12,6 +12,7 @@ import { CategoriasPage } from './pages/CategoriasPage';
 import { ProveedoresPage } from './pages/ProveedoresPage';
 import { AuditoriaPage } from './pages/AuditoriaPage';
 import { ConfiguracionPage } from './pages/ConfiguracionPage';
+import { ClientesPage } from './pages/ClientesPage';
 import { UsuariosPage } from './pages/UsuariosPage';
 
 function protegida(path: string, element: ReactNode) {
@@ -33,6 +34,7 @@ export default function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/inicio" element={protegida('/inicio', <InicioPage />)} />
           <Route path="/semana" element={protegida('/semana', <SemanaPage />)} />
+          <Route path="/clientes" element={protegida('/clientes', <ClientesPage />)} />
           <Route path="/listas" element={protegida('/listas', <ListasPage />)} />
           <Route path="/productos" element={protegida('/productos', <ProductosPage />)} />
           <Route path="/categorias" element={protegida('/categorias', <CategoriasPage />)} />

@@ -165,3 +165,15 @@ export interface HistorialCosto {
   unidadesPorBulto: number;
   costoUnitario: number;
 }
+
+export interface Cliente {
+  id: number;
+  nombre: string;
+  telefono: string | null;
+  direccion: string | null;
+  localidad: string | null;
+  cuit: string | null;
+  email: string | null;
+  notas: string | null;
+  activo: boolean;
+}
