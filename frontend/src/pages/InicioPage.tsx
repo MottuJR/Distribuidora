@@ -3,7 +3,7 @@ import { Card, Col, Flex, Row, Typography } from 'antd';
 import {
   AuditOutlined, BankOutlined, DollarOutlined, FileExcelOutlined, InboxOutlined, SettingOutlined, ShopOutlined,
   ShoppingCartOutlined, ShoppingOutlined, TagsOutlined, TeamOutlined, UnorderedListOutlined, UserOutlined,
-  AppstoreOutlined,
+  AppstoreOutlined, BarChartOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
@@ -50,6 +50,7 @@ const GRUPOS: { titulo: string; color: string; accesos: Acceso[] }[] = [
     titulo: 'Administración',
     color: '#722ed1',
     accesos: [
+      { key: '/reportes', icono: <BarChartOutlined />, descripcion: 'Gráficos de ventas, ganancia y qué conviene' },
       { key: '/cuentas', icono: <BankOutlined />, descripcion: 'Cuentas para transferencias' },
       { key: '/configuracion', icono: <SettingOutlined />, descripcion: 'Margen general' },
       { key: '/auditoria', icono: <AuditOutlined />, descripcion: 'Quién hizo qué y cuándo' },

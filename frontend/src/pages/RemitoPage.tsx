@@ -9,6 +9,7 @@ import type { Cliente, Pedido } from '../types';
 import { formatearPesos } from '../utils/formato';
 import { formatearCantidad } from '../utils/cantidad';
 import './remito.css';
+import { NOMBRE } from '../marca';
 
 /** Remito imprimible de un pedido (se abre en otra pestaña, sin el menú). */
 export function RemitoPage() {
@@ -40,7 +41,7 @@ export function RemitoPage() {
       <div className="remito">
         <header>
           <div>
-            <h1>Distribuidora</h1>
+            <h1>{NOMBRE}</h1>
           </div>
           <div className="remito-numero">
             <div className="remito-x">X</div>

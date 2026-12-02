@@ -194,6 +194,35 @@ class CompraIT extends AbstractIntegrationTest {
         assertThat(item(detalle(compraId), itemA).get("unidadesPedidas").asLong()).isEqualTo(13);
     }
 
+    @Test
+    void elReporteSumaVentasCostoYGananciaPorProducto() throws Exception {
+        String hoy = java.time.LocalDate.now().toString();
+        JsonNode reporte = json(mockMvc.perform(get("/api/reportes?desde=%s&hasta=%s&agrupacion=DIA".formatted(hoy, hoy))
+                .header("Authorization", admin)).andExpect(status().isOk()));
+        JsonNode aceite = null;
+        for (JsonNode p : reporte.get("productos")) {
+            if (p.get("nombre").asText().equals("ACEITE " + sufijo)) aceite = p;
+        }
+        assertThat(aceite).isNotNull();
+        assertThat(aceite.get("unidades").asLong()).isEqualTo(13);
+        assertThat(aceite.get("costo").decimalValue()).isEqualByComparingTo("1300");
+        assertThat(aceite.get("pedidos").asLong()).isEqualTo(2);
+        assertThat(aceite.get("ganancia").decimalValue())
+                .isEqualByComparingTo(aceite.get("vendido").decimalValue().subtract(aceite.get("costo").decimalValue()));
+        assertThat(reporte.get("serie")).hasSize(1);
+        assertThat(reporte.get("totales").get("vendido").decimalValue())
+                .isEqualByComparingTo(reporte.get("serie").get(0).get("vendido").decimalValue());
+
+        // Semana y mes también arman la serie; el vendedor no ve reportes.
+        mockMvc.perform(get("/api/reportes?desde=2026-01-01&hasta=%s&agrupacion=MES".formatted(hoy)).header("Authorization", admin))
+                .andExpect(status().isOk());
+        String email = "vend" + sufijo + "@x.com";
+        mockMvc.perform(post("/api/usuarios").header("Authorization", admin).contentType("application/json")
+                .content("{\"email\":\"%s\",\"password\":\"clave1234\",\"nombre\":\"V\",\"rol\":\"VENDEDOR\"}".formatted(email)));
+        mockMvc.perform(get("/api/reportes?desde=%s&hasta=%s".formatted(hoy, hoy)).header("Authorization", login(email, "clave1234")))
+                .andExpect(status().isForbidden());
+    }
+
     private JsonNode enStock(String codigo) throws Exception {
         for (JsonNode s : json(mockMvc.perform(get("/api/stock").header("Authorization", admin)).andExpect(status().isOk()))) {
             if (s.get("codigoBarras").asText().equals(codigo)) return s;

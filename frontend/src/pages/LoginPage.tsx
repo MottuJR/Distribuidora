@@ -6,6 +6,7 @@ import { useAuth } from '../auth/AuthContext';
 import { primeraRutaPermitida } from '../layout/navItems';
 import { mensajeDeError } from '../api/client';
 import type { Rol } from '../types';
+import { NOMBRE } from '../marca';
 
 interface LoginFormValues {
   email: string;
@@ -58,10 +59,11 @@ export function LoginPage() {
         `,
       }}
     >
-      <Card style={{ width: 360 }}>
-        <Typography.Title level={3} style={{ textAlign: 'center', marginTop: 0 }}>
-          Distribuidora
+      <Card style={{ width: 360, maxWidth: 'calc(100vw - 32px)' }}>
+        <Typography.Title level={2} style={{ textAlign: 'center', marginTop: 0, marginBottom: 4 }}>
+          {NOMBRE}
         </Typography.Title>
+        <Typography.Paragraph type="secondary" style={{ textAlign: 'center' }}>Distribuidora</Typography.Paragraph>
 
         {error && <Alert type="error" title={error} showIcon style={{ marginBottom: 16 }} />}
 
