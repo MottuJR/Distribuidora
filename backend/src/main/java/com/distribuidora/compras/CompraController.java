@@ -24,7 +24,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/compras")
-@PreAuthorize("hasAnyRole('DUENO', 'DEPOSITO')")
+@PreAuthorize("hasRole('DUENO')")
 public class CompraController {
 
     private final CompraService compraService;

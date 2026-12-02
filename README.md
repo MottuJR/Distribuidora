@@ -50,6 +50,9 @@ Usuario inicial (solo desarrollo): `admin@distribuidora.local` / `changeme123`.
 
 ## Roles
 `DUENO`, `DEPOSITO`, `VENDEDOR`, `CLIENTE`. Los permisos del frontend salen de `frontend/src/layout/navItems.ts`.
+- **Dueño**: todo.
+- **Depósito**: Lista de la semana, Pedidos (solo ver y el remito), Stock (contar, ajustar, anotar lo que sacan los empleados) y Mi cuenta. No ve compras, listas, proveedores, productos, categorías, clientes ni cobros, ni costos, márgenes o ganancias (el backend no se los manda).
+- **Vendedor**: Lista de la semana, Pedidos (los suyos), Clientes, Cobros y Mi cuenta; sin costos.
 
 ## Tests
 `cd backend && ./mvnw.cmd test` corre todo: unitarios, contexto completo y los de integración HTTP (`*IT`) contra un Postgres real con Testcontainers. Requiere Docker.

@@ -8,6 +8,7 @@ import { ConsumoModal } from '../components/ConsumoModal';
 import type { ColumnsType } from 'antd/es/table';
 import { Link } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
+import { useAuth } from '../auth/AuthContext';
 import { ajustarStock, listarStock, movimientosDeStock } from '../api/stock';
 import { buscarProductos } from '../api/productos';
 import { mensajeDeError } from '../api/client';
@@ -43,6 +44,8 @@ export function StockPage() {
 
   const [ajuste, setAjuste] = useState<Ajuste | null>(null);
   const [sacando, setSacando] = useState<ItemStock | null>(null);
+  // Costos y cargar productos a mano: solo el dueño (el depósito ve cantidades y precio de venta).
+  const esDueno = useAuth().hasRole('DUENO');
   const [form] = Form.useForm<{ sentido: 'ENTRA' | 'SALE'; cantidad: number; motivo: string }>();
   const [guardando, setGuardando] = useState(false);
 
@@ -131,8 +134,10 @@ export function StockPage() {
       sorter: (a, b) => a.cantidad - b.cantidad,
       render: (c: number, s) => (c === 0 ? <Tag>Agotado</Tag> : <b>{enBultos(c, s.unidadesPorBulto)}</b>),
     },
-    { title: 'Costo unidad', dataIndex: 'costoUnitario', align: 'right', render: (c: number) => formatearPesos(c) },
-    { title: 'Valor a costo', dataIndex: 'valorCosto', align: 'right', render: (c: number) => formatearPesos(c) },
+    ...(esDueno ? [
+      { title: 'Costo unidad', dataIndex: 'costoUnitario', align: 'right' as const, render: (c: number) => formatearPesos(c) },
+      { title: 'Valor a costo', dataIndex: 'valorCosto', align: 'right' as const, render: (c: number) => formatearPesos(c) },
+    ] : []),
     { title: 'Precio venta unidad', dataIndex: 'precioUnitario', align: 'right', render: formatearPesos },
     { title: 'Último movimiento', dataIndex: 'actualizado', render: formatearFecha },
     {
@@ -183,7 +188,7 @@ export function StockPage() {
     <AppLayout>
       <Card
         title="Stock del depósito"
-        extra={<Button icon={<PlusOutlined />} onClick={abrirNuevo}>Cargar producto</Button>}
+        extra={esDueno && <Button icon={<PlusOutlined />} onClick={abrirNuevo}>Cargar producto</Button>}
       >
         <Typography.Paragraph type="secondary">
           Lo que sobra de las compras (al confirmar la compra, los bultos enteros menos lo pedido) queda acá y se vende
@@ -193,7 +198,7 @@ export function StockPage() {
         <Row gutter={16} style={{ marginBottom: 16 }}>
           <Col xs={12} md={6}><Statistic title="Productos con stock" value={conStock.length} /></Col>
           <Col xs={12} md={6}><Statistic title="Unidades" value={unidades} /></Col>
-          <Col xs={12} md={6}><Statistic title="Valor a costo" value={formatearPesos(valorCosto)} /></Col>
+          {esDueno && <Col xs={12} md={6}><Statistic title="Valor a costo" value={formatearPesos(valorCosto)} /></Col>}
           <Col xs={12} md={6}><Statistic title="Valor a precio de venta" value={formatearPesos(valorVenta)} /></Col>
         </Row>
         <Flex gap={12} wrap align="center" style={{ marginBottom: 16 }}>

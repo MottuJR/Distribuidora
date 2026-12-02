@@ -39,8 +39,12 @@ public class EmpleadoController {
 
     @GetMapping("/empleados")
     @PreAuthorize("hasAnyRole('DUENO', 'DEPOSITO')")
-    public List<EmpleadoResponse> listar() {
-        return empleadoService.listar();
+    public List<EmpleadoResponse> listar(org.springframework.security.core.Authentication auth) {
+        List<EmpleadoResponse> empleados = empleadoService.listar();
+        if (auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_DUENO"))) return empleados;
+        // El depósito solo necesita los nombres para anotar lo que sacan: no ve lo que debe cada uno.
+        return empleados.stream().map(e -> new EmpleadoResponse(e.id(), e.nombre(), e.rol(), e.activo(), e.margenConsumo(), 0,
+                java.math.BigDecimal.ZERO)).toList();
     }
 
     @GetMapping("/empleados/{id}/cuenta")

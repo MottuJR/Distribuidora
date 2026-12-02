@@ -20,7 +20,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/productos")
-@PreAuthorize("hasAnyRole('DUENO', 'DEPOSITO')")
+@PreAuthorize("hasRole('DUENO')")
 public class ProductoController {
 
     private final ProductoService productoService;

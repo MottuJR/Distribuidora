@@ -30,7 +30,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api")
-@PreAuthorize("hasAnyRole('DUENO', 'DEPOSITO', 'VENDEDOR')")
+@PreAuthorize("hasAnyRole('DUENO', 'VENDEDOR')")
 public class CobroController {
 
     private final CobroService cobroService;

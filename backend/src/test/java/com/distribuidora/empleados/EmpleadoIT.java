@@ -10,6 +10,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -111,6 +112,18 @@ class EmpleadoIT extends AbstractIntegrationTest {
 
         JsonNode movimientos = json(mockMvc.perform(get("/api/stock/" + producto + "/movimientos").header("Authorization", admin)));
         assertThat(movimientos).hasSize(6); // ajuste, 4 consumos, anulación
+
+        // El depósito no ve compras, listas, proveedores, productos ni costos.
+        for (String url : List.of("/api/compras", "/api/listas", "/api/proveedores", "/api/productos", "/api/configuracion",
+                "/api/cobros?desde=2025-01-01&hasta=2025-01-31")) {
+            mockMvc.perform(get(url).header("Authorization", tokenJuan)).andExpect(status().isForbidden());
+        }
+        for (JsonNode s : json(mockMvc.perform(get("/api/stock").header("Authorization", tokenJuan)).andExpect(status().isOk()))) {
+            assertThat(s.get("costoUnitario").isNull()).isTrue();
+        }
+        for (JsonNode e : json(mockMvc.perform(get("/api/empleados").header("Authorization", tokenJuan)))) {
+            assertThat(e.get("totalPendiente").decimalValue()).isEqualByComparingTo("0");
+        }
     }
 
     private long consumo(String token, long empleado, long producto, int cantidad, String total) throws Exception {

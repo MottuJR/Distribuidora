@@ -19,7 +19,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/proveedores")
-@PreAuthorize("hasAnyRole('DUENO', 'DEPOSITO')")
+@PreAuthorize("hasRole('DUENO')")
 public class ProveedorController {
 
     private final ProveedorService proveedorService;

@@ -21,7 +21,7 @@ export function PedidosPage() {
   const { hasRole } = useAuth();
   const puedeTomar = hasRole('DUENO', 'VENDEDOR');
   // El vendedor no ve costos: el backend se los manda en null.
-  const verCostos = hasRole('DUENO', 'DEPOSITO');
+  const verCostos = hasRole('DUENO');
   const esCelular = useEsCelular();
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [clientes, setClientes] = useState<Cliente[]>([]);

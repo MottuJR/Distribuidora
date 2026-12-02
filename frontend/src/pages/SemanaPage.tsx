@@ -14,7 +14,7 @@ import { useEsCelular } from '../hooks/useEsCelular';
 /** Lo que se puede ofrecer esta semana: todas las listas vigentes juntas. */
 export function SemanaPage() {
   const { hasRole } = useAuth();
-  const veCostos = hasRole('DUENO', 'DEPOSITO');
+  const veCostos = hasRole('DUENO');
   const [items, setItems] = useState<ItemLista[]>([]);
   const [cargando, setCargando] = useState(true);
   const [busqueda, setBusqueda] = useState('');

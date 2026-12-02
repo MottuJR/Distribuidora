@@ -26,9 +26,10 @@ public class StockController {
         this.stockService = stockService;
     }
 
+    /** Costos y valor a costo solo para el dueño. */
     @GetMapping
-    public List<StockResponse> listar() {
-        return stockService.listar(true);
+    public List<StockResponse> listar(Authentication auth) {
+        return stockService.listar(auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_DUENO")));
     }
 
     /** Lo que se puede vender del depósito al tomar un pedido (el vendedor no ve costos). */
@@ -36,7 +37,7 @@ public class StockController {
     @PreAuthorize("hasAnyRole('DUENO', 'DEPOSITO', 'VENDEDOR')")
     public List<StockResponse> disponibles(Authentication auth) {
         boolean veCostos = auth.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("ROLE_DUENO") || a.getAuthority().equals("ROLE_DEPOSITO"));
+                .anyMatch(a -> a.getAuthority().equals("ROLE_DUENO"));
         return stockService.disponibles(veCostos);
     }
 
@@ -48,6 +49,7 @@ public class StockController {
     @PostMapping("/{productoId}/ajuste")
     public StockResponse ajustar(@PathVariable Long productoId, @Valid @RequestBody AjusteStockRequest request,
                                  Authentication auth) {
-        return stockService.ajustar(productoId, request, auth.getName());
+        return stockService.ajustar(productoId, request, auth.getName(),
+                auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_DUENO")));
     }
 }

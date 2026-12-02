@@ -19,7 +19,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/categorias")
-@PreAuthorize("hasAnyRole('DUENO', 'DEPOSITO')")
+@PreAuthorize("hasRole('DUENO')")
 public class CategoriaController {
 
     private final CategoriaService categoriaService;

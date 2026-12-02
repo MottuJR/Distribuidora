@@ -75,7 +75,7 @@ public class PedidoService {
             }
         }
         // El vendedor no ve costos (igual que en la lista de la semana).
-        boolean verCostos = usuario.getRol() != Rol.VENDEDOR;
+        boolean verCostos = usuario.getRol() == Rol.DUENO;
         return pedidos.stream().map(p -> PedidoResponse.resumen(p, cantidades.getOrDefault(p.getId(), 0L),
                 verCostos ? costos.getOrDefault(p.getId(), BigDecimal.ZERO) : null)).toList();
     }

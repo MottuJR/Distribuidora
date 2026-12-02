@@ -149,7 +149,7 @@ public class StockService {
      * todavía no tiene stock, entra con los datos de su última lista.
      */
     @Transactional
-    public StockResponse ajustar(Long productoId, AjusteStockRequest request, String emailUsuario) {
+    public StockResponse ajustar(Long productoId, AjusteStockRequest request, String emailUsuario, boolean incluirCostos) {
         if (request.cantidad() == 0) {
             throw new ValidacionNegocioException("La cantidad del ajuste no puede ser 0");
         }
@@ -173,7 +173,7 @@ public class StockService {
                 "Ajuste de " + stock.getProducto().getNombre() + ": " + (request.cantidad() > 0 ? "+" : "")
                         + request.cantidad() + " u. (" + request.motivo().trim() + ")");
         Oferta oferta = listaService.ofertasVigentesDeProductos(List.of(productoId)).get(productoId);
-        return response(stock, oferta, configuracionService.margenGeneral(), true);
+        return response(stock, oferta, configuracionService.margenGeneral(), incluirCostos);
     }
 
     private void mover(Stock stock, int delta, TipoMovimientoStock tipo, Long compraId, Long pedidoId, String motivo,

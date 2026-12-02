@@ -22,7 +22,7 @@ public class ConfiguracionController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('DUENO', 'DEPOSITO')")
+    @PreAuthorize("hasRole('DUENO')")
     public ConfiguracionDto consultar() {
         return service.consultar();
     }

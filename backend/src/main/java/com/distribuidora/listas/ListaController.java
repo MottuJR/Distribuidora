@@ -23,7 +23,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api")
-@PreAuthorize("hasAnyRole('DUENO', 'DEPOSITO')")
+@PreAuthorize("hasRole('DUENO')")
 public class ListaController {
 
     private final ListaService listaService;
@@ -68,7 +68,7 @@ public class ListaController {
     @PreAuthorize("hasAnyRole('DUENO', 'DEPOSITO', 'VENDEDOR')")
     public List<ItemListaResponse> catalogoDeLaSemana(Authentication auth) {
         boolean veCostos = auth.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("ROLE_DUENO") || a.getAuthority().equals("ROLE_DEPOSITO"));
+                .anyMatch(a -> a.getAuthority().equals("ROLE_DUENO"));
         return listaService.catalogoDeLaSemana(veCostos);
     }
 
