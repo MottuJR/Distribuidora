@@ -2,22 +2,26 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Alert, Button, Card, Empty, Flex, Input, InputNumber, Select, Space, Spin, Table, Tag, Typography, message,
 } from 'antd';
-import { DeleteOutlined, FileTextOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { DeleteOutlined, FileTextOutlined, InboxOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
 import { catalogoDeLaSemana } from '../api/listas';
 import { listarClientes } from '../api/clientes';
 import { actualizarPedido, bultosDeLaSemana, crearPedido, obtenerPedido } from '../api/pedidos';
+import { stockDisponible } from '../api/stock';
 import { BultosAbiertos } from '../components/BultosAbiertos';
 import { aBultos } from '../utils/bultos';
 import { mensajeDeError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { ESTADOS_PEDIDO, type BultoConsolidado, type Cliente, type ItemLista, type Pedido } from '../types';
+import { ESTADOS_PEDIDO, type BultoConsolidado, type Cliente, type ItemLista, type ItemStock, type Pedido } from '../types';
 import { formatearPesos, normalizar } from '../utils/formato';
 
+/** Una línea es de la lista de la semana (itemListaId) o del depósito propio (productoStockId). */
 interface Linea {
-  itemListaId: number;
+  clave: string;
+  itemListaId: number | null;
+  productoStockId: number | null;
   descripcion: string;
   presentacion: string | null;
   proveedorNombre: string;
@@ -28,6 +32,9 @@ interface Linea {
 }
 
 const MAX_RESULTADOS = 20;
+
+const claveLista = (itemListaId: number) => `L${itemListaId}`;
+const claveStock = (productoId: number) => `S${productoId}`;
 
 /** "En la semana: 13 u. = 1 bulto + 1 u. (faltan 11 para cerrar)" */
 function NotaBulto({ b }: { b?: BultoConsolidado }) {
@@ -66,6 +73,9 @@ export function PedidoFormPage() {
 
   // Lo pedido en la semana por todos los clientes (ya guardado), para los bultos abiertos.
   const [bultosGuardados, setBultosGuardados] = useState<BultoConsolidado[]>([]);
+  // Lo que hay en el depósito propio (sin contar lo que este pedido ya se llevó).
+  const [deposito, setDeposito] = useState<ItemStock[]>([]);
+  const [busquedaStock, setBusquedaStock] = useState('');
 
   useEffect(() => {
     Promise.all([
@@ -73,8 +83,10 @@ export function PedidoFormPage() {
       listarClientes(),
       pedidoId ? obtenerPedido(pedidoId) : Promise.resolve(null),
       bultosDeLaSemana(),
+      stockDisponible(),
     ])
-      .then(([items, cs, p, bs]) => {
+      .then(([items, cs, p, bs, st]) => {
+        setDeposito(st);
         setSemana(items);
         setClientes(cs);
         setBultosGuardados(bs);
@@ -83,7 +95,9 @@ export function PedidoFormPage() {
           setClienteId(p.clienteId);
           setObservaciones(p.observaciones ?? '');
           setLineas(p.items.map((i) => ({
+            clave: i.desdeStock ? claveStock(i.productoId) : claveLista(i.itemListaId!),
             itemListaId: i.itemListaId,
+            productoStockId: i.desdeStock ? i.productoId : null,
             descripcion: i.descripcion,
             presentacion: i.presentacion,
             proveedorNombre: i.proveedorNombre,
@@ -110,11 +124,46 @@ export function PedidoFormPage() {
       .slice(0, MAX_RESULTADOS);
   }, [semana, busqueda]);
 
-  const enPedido = new Set(lineas.map((l) => l.itemListaId));
+  const enPedido = new Set(lineas.map((l) => l.clave));
+
+  const resultadosStock = useMemo(() => {
+    const texto = normalizar(busquedaStock.trim());
+    const palabras = texto.split(/\s+/);
+    return deposito.filter((s) => {
+      const nombre = normalizar(s.nombre + ' ' + (s.presentacion ?? '') + ' ' + s.proveedorNombre);
+      return !texto || s.codigoBarras.includes(texto) || palabras.every((p) => nombre.includes(p));
+    });
+  }, [deposito, busquedaStock]);
+
+  /** Hasta cuánto puede llevarse este pedido del depósito: lo que hay más lo que ya tenía guardado. */
+  function maximoStock(productoId: number) {
+    const hay = deposito.find((s) => s.productoId === productoId)?.cantidad ?? 0;
+    const guardado = pedido && pedido.estado === 'PENDIENTE'
+      ? pedido.items.find((i) => i.desdeStock && i.productoId === productoId)?.cantidadTotal ?? 0
+      : 0;
+    return hay + guardado;
+  }
+
+  function agregarStock(s: ItemStock) {
+    setLineas((ls) => [...ls, {
+      clave: claveStock(s.productoId),
+      itemListaId: null,
+      productoStockId: s.productoId,
+      descripcion: s.nombre,
+      presentacion: s.presentacion,
+      proveedorNombre: s.proveedorNombre,
+      unidadesPorBulto: s.unidadesPorBulto,
+      precioUnitario: s.precioUnitario,
+      bultos: 0,
+      unidades: 0,
+    }]);
+  }
 
   function agregar(item: ItemLista) {
     setLineas((ls) => [...ls, {
+      clave: claveLista(item.itemId),
       itemListaId: item.itemId,
+      productoStockId: null,
       descripcion: item.nombre,
       presentacion: item.presentacion,
       proveedorNombre: item.proveedorNombre,
@@ -125,23 +174,26 @@ export function PedidoFormPage() {
     }]);
   }
 
-  function cambiar(itemListaId: number, campo: 'bultos' | 'unidades', valor: number | null) {
-    setLineas((ls) => ls.map((l) => (l.itemListaId === itemListaId ? { ...l, [campo]: valor ?? 0 } : l)));
+  function cambiar(clave: string, campo: 'bultos' | 'unidades', valor: number | null) {
+    setLineas((ls) => ls.map((l) => (l.clave === clave ? { ...l, [campo]: valor ?? 0 } : l)));
   }
 
   const cantidad = (l: Linea) => l.bultos * l.unidadesPorBulto + l.unidades;
   const total = lineas.reduce((s, l) => s + cantidad(l) * l.precioUnitario, 0);
   const lineasVacias = lineas.filter((l) => cantidad(l) === 0).length;
+  const excedidas = lineas.filter((l) => l.productoStockId != null && cantidad(l) > maximoStock(l.productoStockId));
+  // Los bultos abiertos son solo de la lista semanal (lo del depósito no se le compra al proveedor).
+  const lineasLista = lineas.filter((l): l is Linea & { itemListaId: number } => l.itemListaId != null);
 
   // Bultos de la semana contando lo que se está anotando ahora: a lo ya guardado se le resta lo que
   // este pedido tenía guardado (si se está editando) y se le suma lo que tiene en pantalla.
   const bultosConEstePedido = useMemo(() => {
     const guardadoEnEste = new Map<number, number>();
     if (pedido && pedido.estado !== 'CANCELADO') {
-      for (const i of pedido.items) guardadoEnEste.set(i.itemListaId, i.cantidadTotal);
+      for (const i of pedido.items) if (i.itemListaId != null) guardadoEnEste.set(i.itemListaId, i.cantidadTotal);
     }
     const porItem = new Map(bultosGuardados.map((b) => [b.itemListaId, { ...b }]));
-    for (const l of lineas) {
+    for (const l of lineasLista) {
       const anterior = guardadoEnEste.get(l.itemListaId) ?? 0;
       const base = porItem.get(l.itemListaId);
       if (base) {
@@ -158,19 +210,19 @@ export function PedidoFormPage() {
     // Líneas que se sacaron del pedido en pantalla: restar lo que tenían guardado.
     for (const [itemListaId, anterior] of guardadoEnEste) {
       const base = porItem.get(itemListaId);
-      if (base && !lineas.some((l) => l.itemListaId === itemListaId)) {
+      if (base && !lineasLista.some((l) => l.itemListaId === itemListaId)) {
         base.unidadesPedidas -= anterior;
         base.cantidadPedidos -= 1;
       }
     }
     return new Map([...porItem].filter(([, b]) => b.unidadesPedidas > 0).map(([k, b]) => [k, aBultos(b)]));
-  }, [bultosGuardados, lineas, pedido]);
+  }, [bultosGuardados, lineasLista, pedido]);
 
   /** Suma a este pedido las unidades que faltan para cerrar el bulto. */
   function completar(fila: BultoConsolidado) {
     const existente = lineas.find((l) => l.itemListaId === fila.itemListaId);
     if (existente) {
-      cambiar(fila.itemListaId, 'unidades', existente.unidades + fila.faltanParaCerrar);
+      cambiar(existente.clave, 'unidades', existente.unidades + fila.faltanParaCerrar);
     } else {
       const item = semana.find((i) => i.itemId === fila.itemListaId);
       if (!item) {
@@ -178,7 +230,9 @@ export function PedidoFormPage() {
         return;
       }
       setLineas((ls) => [...ls, {
+        clave: claveLista(item.itemId),
         itemListaId: item.itemId,
+        productoStockId: null,
         descripcion: item.nombre,
         presentacion: item.presentacion,
         proveedorNombre: item.proveedorNombre,
@@ -200,11 +254,17 @@ export function PedidoFormPage() {
       message.warning(lineas.length === 0 ? 'Agregá productos al pedido' : 'Hay productos sin cantidad');
       return;
     }
+    if (excedidas.length > 0) {
+      message.warning(`Del depósito no alcanza: ${excedidas.map((l) => l.descripcion).join(', ')}`);
+      return;
+    }
     setGuardando(true);
     const payload = {
       clienteId,
       observaciones: observaciones.trim() || null,
-      items: lineas.map((l) => ({ itemListaId: l.itemListaId, bultos: l.bultos, unidades: l.unidades })),
+      items: lineas.map((l) => ({
+        itemListaId: l.itemListaId, productoStockId: l.productoStockId, bultos: l.bultos, unidades: l.unidades,
+      })),
     };
     try {
       const guardado = pedidoId ? await actualizarPedido(pedidoId, payload) : await crearPedido(payload);
@@ -230,12 +290,38 @@ export function PedidoFormPage() {
     {
       width: 110,
       render: (_, i) =>
-        enPedido.has(i.itemId) ? (
+        enPedido.has(claveLista(i.itemId)) ? (
           <Typography.Text type="secondary">Agregado</Typography.Text>
         ) : i.pedidosCerrados ? (
           <Tag>Pedidos cerrados</Tag>
         ) : (
           <Button size="small" icon={<PlusOutlined />} onClick={() => agregar(i)}>Agregar</Button>
+        ),
+    },
+  ];
+
+  const columnasStock: ColumnsType<ItemStock> = [
+    {
+      title: 'Producto',
+      dataIndex: 'nombre',
+      render: (n: string, s) => (
+        <>
+          <div>{n}</div>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {[s.presentacion, s.proveedorNombre, `bulto x ${s.unidadesPorBulto}`].filter(Boolean).join(' · ')}
+          </Typography.Text>
+        </>
+      ),
+    },
+    { title: 'Hay', dataIndex: 'cantidad', align: 'right', render: (c: number) => <b>{c} u.</b> },
+    { title: 'Precio unidad', dataIndex: 'precioUnitario', align: 'right', render: formatearPesos },
+    {
+      width: 110,
+      render: (_, s) =>
+        enPedido.has(claveStock(s.productoId)) ? (
+          <Typography.Text type="secondary">Agregado</Typography.Text>
+        ) : (
+          <Button size="small" icon={<PlusOutlined />} onClick={() => agregarStock(s)}>Agregar</Button>
         ),
     },
   ];
@@ -250,7 +336,16 @@ export function PedidoFormPage() {
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {[l.presentacion, l.proveedorNombre, `bulto x ${l.unidadesPorBulto}`].filter(Boolean).join(' · ')}
           </Typography.Text>
-          <NotaBulto b={bultosConEstePedido.get(l.itemListaId)} />
+          {l.productoStockId != null ? (
+            <div style={{ fontSize: 12 }}>
+              <Tag color="purple" icon={<InboxOutlined />}>Del depósito</Tag>
+              <Typography.Text type={cantidad(l) > maximoStock(l.productoStockId) ? 'danger' : 'secondary'}>
+                hay {maximoStock(l.productoStockId)} u.
+              </Typography.Text>
+            </div>
+          ) : (
+            <NotaBulto b={bultosConEstePedido.get(l.itemListaId!)} />
+          )}
         </>
       ),
     },
@@ -259,7 +354,7 @@ export function PedidoFormPage() {
       width: 100,
       render: (_, l) => (
         <InputNumber min={0} precision={0} value={l.bultos} disabled={!editable} style={{ width: 80 }}
-          onChange={(v) => cambiar(l.itemListaId, 'bultos', v)} />
+          onChange={(v) => cambiar(l.clave, 'bultos', v)} />
       ),
     },
     {
@@ -267,7 +362,7 @@ export function PedidoFormPage() {
       width: 100,
       render: (_, l) => (
         <InputNumber min={0} precision={0} value={l.unidades} disabled={!editable} style={{ width: 80 }}
-          onChange={(v) => cambiar(l.itemListaId, 'unidades', v)} />
+          onChange={(v) => cambiar(l.clave, 'unidades', v)} />
       ),
     },
     {
@@ -283,7 +378,7 @@ export function PedidoFormPage() {
       render: (_, l) =>
         editable && (
           <Button type="text" danger icon={<DeleteOutlined />}
-            onClick={() => setLineas((ls) => ls.filter((x) => x.itemListaId !== l.itemListaId))} />
+            onClick={() => setLineas((ls) => ls.filter((x) => x.clave !== l.clave))} />
         ),
     },
   ];
@@ -338,6 +433,24 @@ export function PedidoFormPage() {
           </Card>
         )}
 
+        {editable && (
+          <Card size="small" title={<><InboxOutlined /> Stock del depósito ({deposito.length})</>}
+            extra={<Typography.Text type="secondary">Lo que tenemos guardado: se vende hasta agotarlo</Typography.Text>}>
+            {deposito.length === 0 ? (
+              <Typography.Text type="secondary">No hay nada en el depósito.</Typography.Text>
+            ) : (
+              <>
+                {deposito.length > 5 && (
+                  <Input allowClear prefix={<SearchOutlined />} placeholder="Buscar en el depósito"
+                    value={busquedaStock} onChange={(e) => setBusquedaStock(e.target.value)} style={{ marginBottom: 8 }} />
+                )}
+                <Table size="small" columns={columnasStock} dataSource={resultadosStock} rowKey="productoId"
+                  pagination={{ pageSize: 5, hideOnSinglePage: true }} />
+              </>
+            )}
+          </Card>
+        )}
+
         <Card
           title={`Productos del pedido (${lineas.length})`}
           extra={<Typography.Title level={4} style={{ margin: 0 }}>Total {formatearPesos(total)}</Typography.Title>}
@@ -345,7 +458,7 @@ export function PedidoFormPage() {
           {lineas.length === 0 ? (
             <Empty description="Buscá productos arriba y agregalos" />
           ) : (
-            <Table size="small" columns={columnasLineas} dataSource={lineas} rowKey="itemListaId" pagination={false} />
+            <Table size="small" columns={columnasLineas} dataSource={lineas} rowKey="clave" pagination={false} />
           )}
           {editable && (
             <Flex justify="end" gap={8} style={{ marginTop: 16 }}>

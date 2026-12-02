@@ -158,6 +158,49 @@ class CompraIT extends AbstractIntegrationTest {
         mockMvc.perform(get("/api/compras/semana").header("Authorization", vendedor)).andExpect(status().isForbidden());
     }
 
+    @Test
+    void alConfirmarElSobranteVaAlDepositoYSeVendeHastaAgotarlo() throws Exception {
+        long compraId = cerrar().get("id").asLong(); // A: 2 bultos (24) para 13 pedidas; B: 1 bulto (10) para 3
+        mockMvc.perform(post("/api/compras/" + compraId + "/confirmar").header("Authorization", admin)).andExpect(status().isOk());
+
+        JsonNode a = enStock(codigoA);
+        assertThat(a.get("cantidad").asInt()).isEqualTo(11);
+        assertThat(enStock(codigoB).get("cantidad").asInt()).isEqualTo(7);
+        assertThat(a.get("costoUnitario").asDouble()).isEqualTo(100.0);
+        long productoA = a.get("productoId").asLong();
+
+        // Un pedido se lleva 5 del depósito; no se puede pedir más de lo que hay.
+        String linea = "{\"productoStockId\":%d,\"bultos\":0,\"unidades\":%d}";
+        long pedido = pedido(linea.formatted(productoA, 5));
+        assertThat(enStock(codigoA).get("cantidad").asInt()).isEqualTo(6);
+        mockMvc.perform(post("/api/pedidos").header("Authorization", admin).contentType("application/json")
+                .content(cuerpo(linea.formatted(productoA, 7)))).andExpect(status().isBadRequest());
+
+        // Editar devuelve o toma la diferencia; cancelar devuelve todo.
+        mockMvc.perform(put("/api/pedidos/" + pedido).header("Authorization", admin).contentType("application/json")
+                .content(cuerpo(linea.formatted(productoA, 2)))).andExpect(status().isOk());
+        assertThat(enStock(codigoA).get("cantidad").asInt()).isEqualTo(9);
+        mockMvc.perform(post("/api/pedidos/" + pedido + "/cancelar").header("Authorization", admin)).andExpect(status().isOk());
+        assertThat(enStock(codigoA).get("cantidad").asInt()).isEqualTo(11);
+
+        // Ajuste a mano (rotura) y su historial.
+        mockMvc.perform(post("/api/stock/" + productoA + "/ajuste").header("Authorization", admin).contentType("application/json")
+                .content("{\"cantidad\":-1,\"motivo\":\"Se rompió una\"}")).andExpect(status().isOk());
+        JsonNode movimientos = json(mockMvc.perform(get("/api/stock/" + productoA + "/movimientos").header("Authorization", admin)));
+        assertThat(movimientos.get(0).get("saldo").asInt()).isEqualTo(10);
+        assertThat(movimientos).hasSize(5); // compra, pedido, edición, cancelación, ajuste
+
+        // Las líneas del depósito no cuentan para la compra al proveedor.
+        assertThat(item(detalle(compraId), itemA).get("unidadesPedidas").asLong()).isEqualTo(13);
+    }
+
+    private JsonNode enStock(String codigo) throws Exception {
+        for (JsonNode s : json(mockMvc.perform(get("/api/stock").header("Authorization", admin)).andExpect(status().isOk()))) {
+            if (s.get("codigoBarras").asText().equals(codigo)) return s;
+        }
+        throw new AssertionError("No está en stock " + codigo);
+    }
+
     private JsonNode cerrar() throws Exception {
         return json(mockMvc.perform(post("/api/compras/cerrar/" + listaId).header("Authorization", admin)).andExpect(status().isOk()));
     }

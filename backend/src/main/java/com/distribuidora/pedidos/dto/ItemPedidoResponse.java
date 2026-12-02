@@ -8,6 +8,8 @@ public record ItemPedidoResponse(
         Long id,
         Long itemListaId,
         Long productoId,
+        /** true = sale del depósito propio (itemListaId en null). */
+        boolean desdeStock,
         String codigoBarras,
         String proveedorNombre,
         String descripcion,
@@ -21,7 +23,8 @@ public record ItemPedidoResponse(
 ) {
 
     public static ItemPedidoResponse from(ItemPedido i) {
-        return new ItemPedidoResponse(i.getId(), i.getItemLista().getId(), i.getProducto().getId(),
+        return new ItemPedidoResponse(i.getId(), i.getItemLista() != null ? i.getItemLista().getId() : null,
+                i.getProducto().getId(), i.isDesdeStock(),
                 i.getProducto().getCodigoBarras(), i.getProducto().getProveedor().getNombre(), i.getDescripcion(),
                 i.getPresentacion(), i.getUnidadesPorBulto(), i.getBultos(), i.getUnidades(), i.getCantidadTotal(),
                 i.getPrecioUnitario(), i.getSubtotal());

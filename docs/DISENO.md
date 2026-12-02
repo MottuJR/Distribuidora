@@ -1,6 +1,6 @@
 # Sistema Distribuidora — Documento de diseño
 
-Estado: v0.6 (2026-12-02). Implementado: 3.1 Proveedores y listas, 3.2 Catálogo, 3.3 Precios de venta, 3.4 Pedidos (sin EN_REPARTO todavía), 3.7 Clientes y cuenta corriente, 3.8 Cobros, 3.5 Cierre de pedidos y compra al proveedor (falta la recepción). Basado en el ERP de panadería (`MottuJR/ERP`): mismo stack y arquitectura.
+Estado: v0.7 (2026-12-02). Implementado: 3.6 Stock del depósito, 3.1 Proveedores y listas, 3.2 Catálogo, 3.3 Precios de venta, 3.4 Pedidos (sin EN_REPARTO todavía), 3.7 Clientes y cuenta corriente, 3.8 Cobros, 3.5 Cierre de pedidos y compra al proveedor (falta la recepción). Basado en el ERP de panadería (`MottuJR/ERP`): mismo stack y arquitectura.
 
 ## 1. Flujo semanal del negocio
 
@@ -79,9 +79,11 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 - Lo recibido entra a stock; lo entregado a clientes sale.
 
 ### 3.6 Stock
-- Hoy debería quedar en cero salvo sobrantes de bulto; el módulo existe igual porque van a empezar a tener stock.
-- Movimientos con historial (compra, entrega, ajuste, consumo interno). Un solo depósito por ahora.
-- Los productos con stock se pueden vender aunque no estén en la lista de la semana.
+- **Implementado (2026-12-02).** Un solo depósito. Tabla `stock` (cantidad por producto, costo de lo último que entró) y `movimientos_stock` (COMPRA, PEDIDO, AJUSTE, con saldo).
+- Entra al **confirmar la compra**: bultos comprados × unidades − lo pedido por los clientes. (Cuando exista la recepción, se corrige con lo que llegó de verdad.)
+- Al tomar un pedido hay una sección **Stock del depósito**, aparte de la lista semanal (decisión del dueño: no ofrecer lo que no hay). Las líneas `desde_stock` no apuntan a la lista, no cuentan para la compra ni para los bultos abiertos, descuentan stock al guardar el pedido (con bloqueo de fila) y lo devuelven al bajar, quitar o cancelar.
+- Se pueden vender aunque no estén en la lista de la semana. Precio: el de la lista de la semana si el producto viene en ella (decisión del dueño); si no, el costo con que entró + margen actual. El costo de la línea es el del stock.
+- Ajustes a mano con motivo (conteo, rotura, consumo, mercadería previa).
 
 ### 3.7 Clientes y cuenta corriente
 - Datos básicos, **ninguno obligatorio** salvo el nombre: nombre/comercio, teléfono, dirección, CUIT, notas.

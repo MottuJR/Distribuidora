@@ -185,8 +185,10 @@ export const ESTADOS_PEDIDO: Record<EstadoPedido, { label: string; color: string
 
 export interface ItemPedido {
   id: number;
-  itemListaId: number;
+  /** null en las líneas que salen del depósito. */
+  itemListaId: number | null;
   productoId: number;
+  desdeStock: boolean;
   codigoBarras: string;
   proveedorNombre: string;
   descripcion: string;
@@ -346,4 +348,35 @@ export interface Compra {
   unidadesSobrantes: number;
   unidadesFaltantes: number;
   items: ItemCompra[];
+}
+
+/** Producto en el depósito propio. Costos en null para el vendedor. */
+export interface ItemStock {
+  productoId: number;
+  codigoBarras: string;
+  nombre: string;
+  presentacion: string | null;
+  proveedorNombre: string;
+  unidadesPorBulto: number;
+  cantidad: number;
+  costoUnitario: number | null;
+  valorCosto: number | null;
+  precioUnitario: number;
+  precioBulto: number;
+  enListaDeLaSemana: boolean;
+  actualizado: string;
+}
+
+export type TipoMovimientoStock = 'COMPRA' | 'PEDIDO' | 'AJUSTE';
+
+export interface MovimientoStock {
+  id: number;
+  fecha: string;
+  tipo: TipoMovimientoStock;
+  cantidad: number;
+  saldo: number;
+  compraId: number | null;
+  pedidoId: number | null;
+  motivo: string | null;
+  usuarioNombre: string | null;
 }

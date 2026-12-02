@@ -4,7 +4,8 @@ import type { BultoConsolidado, EstadoPedido, Pedido } from '../types';
 export interface PedidoPayload {
   clienteId: number;
   observaciones: string | null;
-  items: { itemListaId: number; bultos: number; unidades: number }[];
+  /** Cada línea es de la lista de la semana (itemListaId) o del depósito (productoStockId). */
+  items: { itemListaId: number | null; productoStockId: number | null; bultos: number; unidades: number }[];
 }
 
 export interface FiltroPedidos {

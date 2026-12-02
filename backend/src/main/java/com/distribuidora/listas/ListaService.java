@@ -243,6 +243,22 @@ public class ListaService {
         return ofertas;
     }
 
+    /**
+     * Para stock: de cada producto que viene en una lista vigente, su ítem y precio de esta semana
+     * (un producto es de un solo proveedor y cada proveedor tiene una sola lista vigente).
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, Oferta> ofertasVigentesDeProductos(java.util.Collection<Long> productoIds) {
+        if (productoIds.isEmpty()) return Map.of();
+        BigDecimal margenGeneral = configuracionService.margenGeneral();
+        Map<Long, Oferta> ofertas = new HashMap<>();
+        for (ItemLista item : itemRepository.findVigentesDeProductos(productoIds)) {
+            ofertas.put(item.getProducto().getId(), new Oferta(item, precioService.calcular(item.getProducto(),
+                    item.getCostoUnitario(), item.getUnidadesPorBulto(), margenGeneral)));
+        }
+        return ofertas;
+    }
+
     @Transactional(readOnly = true)
     public List<HistorialCostoResponse> historialDeProducto(Long productoId) {
         return itemRepository.findHistorialDeProducto(productoId).stream()

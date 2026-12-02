@@ -27,9 +27,13 @@ public class ItemPedido {
     @JoinColumn(name = "pedido_id")
     private Pedido pedido;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    /** null en las líneas que salen del depósito (desdeStock). */
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "item_lista_id")
     private ItemLista itemLista;
+
+    @Column(name = "desde_stock", nullable = false)
+    private boolean desdeStock;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "producto_id")
@@ -76,6 +80,24 @@ public class ItemPedido {
         this.costoUnitario = itemLista.getCostoUnitario();
     }
 
+    /** Línea que sale del depósito propio (no de la lista semanal ni de la compra al proveedor). */
+    public ItemPedido(Pedido pedido, Producto producto, String presentacion, int unidadesPorBulto, BigDecimal precioUnitario,
+                      BigDecimal costoUnitario) {
+        this.pedido = pedido;
+        this.producto = producto;
+        this.descripcion = producto.getNombre();
+        this.presentacion = presentacion;
+        this.unidadesPorBulto = unidadesPorBulto;
+        this.precioUnitario = precioUnitario;
+        this.costoUnitario = costoUnitario;
+        this.desdeStock = true;
+    }
+
+    /** Clave para comparar líneas: el mismo producto puede venir de la lista y del depósito. */
+    public String clave() {
+        return desdeStock ? "S" + producto.getId() : "L" + itemLista.getId();
+    }
+
     public void setCantidad(int bultos, int unidades) {
         this.bultos = bultos;
         this.unidades = unidades;
@@ -86,6 +108,7 @@ public class ItemPedido {
     public Long getId() { return id; }
     public Pedido getPedido() { return pedido; }
     public ItemLista getItemLista() { return itemLista; }
+    public boolean isDesdeStock() { return desdeStock; }
     public Producto getProducto() { return producto; }
     public String getDescripcion() { return descripcion; }
     public String getPresentacion() { return presentacion; }

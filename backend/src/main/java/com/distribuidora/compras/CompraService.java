@@ -17,6 +17,7 @@ import com.distribuidora.listas.ListaService;
 import com.distribuidora.pedidos.PedidoService;
 import com.distribuidora.pedidos.dto.BultoConsolidado;
 import com.distribuidora.pedidos.dto.LineaDeItem;
+import com.distribuidora.stock.StockService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,15 +50,18 @@ public class CompraService {
     private final ExcelCompra excelCompra;
     private final UsuarioRepository usuarioRepository;
     private final AuditoriaService auditoriaService;
+    private final StockService stockService;
 
     public CompraService(CompraRepository compraRepository, ListaService listaService, PedidoService pedidoService,
-                         ExcelCompra excelCompra, UsuarioRepository usuarioRepository, AuditoriaService auditoriaService) {
+                         ExcelCompra excelCompra, UsuarioRepository usuarioRepository, AuditoriaService auditoriaService,
+                         StockService stockService) {
         this.compraRepository = compraRepository;
         this.listaService = listaService;
         this.pedidoService = pedidoService;
         this.excelCompra = excelCompra;
         this.usuarioRepository = usuarioRepository;
         this.auditoriaService = auditoriaService;
+        this.stockService = stockService;
     }
 
     /** Un renglón por proveedor con lista vigente. */
@@ -157,8 +161,21 @@ public class CompraService {
         Compra compra = obtener(compraId);
         exigirBorrador(compra);
         compra.confirmar();
+        // Lo que se compra de más (bultos enteros menos lo pedido) queda en el depósito.
+        Map<Long, BultoConsolidado> pedidos = consolidado();
+        long aStock = 0;
+        for (ItemCompra ic : compra.getItems()) {
+            ItemLista item = ic.getItemLista();
+            BultoConsolidado b = pedidos.get(item.getId());
+            long sobrante = (long) ic.getBultos() * item.getUnidadesPorBulto() - (b != null ? b.unidadesPedidas() : 0);
+            if (sobrante > 0) {
+                stockService.ingresarDeCompra(item.getProducto(), (int) sobrante, item.getCostoUnitario(),
+                        item.getUnidadesPorBulto(), item.getPresentacion(), compraId, emailUsuario);
+                aStock += sobrante;
+            }
+        }
         auditoriaService.registrar(emailUsuario, "Compra", compraId, AccionAuditoria.ACTUALIZAR,
-                "Compra a " + compra.getProveedor().getNombre() + " confirmada");
+                "Compra a " + compra.getProveedor().getNombre() + " confirmada" + (aStock > 0 ? " (" + aStock + " u. al depósito)" : ""));
         return detalle(compra);
     }
 

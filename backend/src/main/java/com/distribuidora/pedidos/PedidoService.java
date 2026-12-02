@@ -17,6 +17,7 @@ import com.distribuidora.pedidos.dto.BultoConsolidado;
 import com.distribuidora.pedidos.dto.ItemPedidoRequest;
 import com.distribuidora.pedidos.dto.PedidoRequest;
 import com.distribuidora.pedidos.dto.PedidoResponse;
+import com.distribuidora.stock.StockService;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,14 +42,17 @@ public class PedidoService {
     private final ListaService listaService;
     private final UsuarioRepository usuarioRepository;
     private final AuditoriaService auditoriaService;
+    private final StockService stockService;
 
     public PedidoService(PedidoRepository pedidoRepository, ClienteService clienteService, ListaService listaService,
-                         UsuarioRepository usuarioRepository, AuditoriaService auditoriaService) {
+                         UsuarioRepository usuarioRepository, AuditoriaService auditoriaService,
+                         StockService stockService) {
         this.pedidoRepository = pedidoRepository;
         this.clienteService = clienteService;
         this.listaService = listaService;
         this.usuarioRepository = usuarioRepository;
         this.auditoriaService = auditoriaService;
+        this.stockService = stockService;
     }
 
     /** El vendedor solo ve sus pedidos; dueño y depósito ven todos. */
@@ -88,8 +92,9 @@ public class PedidoService {
         Usuario usuario = usuario(emailUsuario);
         Pedido pedido = new Pedido(clienteActivo(request.clienteId()), usuario);
         pedido.setObservaciones(vacioANull(request.observaciones()));
-        aplicarItems(pedido, request.items());
+        Map<Long, Integer> stock = aplicarItems(pedido, request.items());
         pedido = pedidoRepository.save(pedido);
+        moverStock(pedido.getId(), stock, emailUsuario);
         auditoriaService.registrar(emailUsuario, "Pedido", pedido.getId(), AccionAuditoria.CREAR,
                 "Pedido de " + pedido.getCliente().getNombre() + " por $" + pedido.getTotal());
         return PedidoResponse.detalle(pedido);
@@ -109,7 +114,7 @@ public class PedidoService {
             pedido.setCliente(clienteActivo(request.clienteId()));
         }
         pedido.setObservaciones(vacioANull(request.observaciones()));
-        aplicarItems(pedido, request.items());
+        moverStock(id, aplicarItems(pedido, request.items()), emailUsuario);
         auditoriaService.registrar(emailUsuario, "Pedido", id, AccionAuditoria.ACTUALIZAR,
                 "Pedido editado: $" + totalAnterior + " → $" + pedido.getTotal());
         return PedidoResponse.detalle(pedido);
@@ -131,6 +136,10 @@ public class PedidoService {
         verificarAcceso(pedido, usuario(emailUsuario));
         exigirPendiente(pedido);
         pedido.cancelar();
+        Map<Long, Integer> devueltos = new HashMap<>();
+        pedido.getItems().stream().filter(ItemPedido::isDesdeStock)
+                .forEach(i -> devueltos.merge(i.getProducto().getId(), -i.getCantidadTotal(), Integer::sum));
+        moverStock(id, devueltos, emailUsuario);
         auditoriaService.registrar(emailUsuario, "Pedido", id, AccionAuditoria.ACTUALIZAR, "Pedido cancelado");
         return PedidoResponse.detalle(pedido);
     }
@@ -199,23 +208,49 @@ public class PedidoService {
         return pedido;
     }
 
-    private void aplicarItems(Pedido pedido, List<ItemPedidoRequest> pedidos) {
+    /**
+     * Aplica las líneas pedidas. Devuelve, por producto del depósito, cuántas unidades más se lleva
+     * este pedido (negativo = devuelve); se mueven después con {@link #moverStock}, cuando el pedido ya tiene id.
+     */
+    private Map<Long, Integer> aplicarItems(Pedido pedido, List<ItemPedidoRequest> pedidos) {
+        Set<String> claves = new HashSet<>();
         Set<Long> ids = new HashSet<>();
         for (ItemPedidoRequest r : pedidos) {
-            if (!ids.add(r.itemListaId())) {
+            if ((r.itemListaId() == null) == (r.productoStockId() == null)) {
+                throw new ValidacionNegocioException("Cada línea tiene que ser de la lista de la semana o del depósito");
+            }
+            if (!claves.add(r.clave())) {
                 throw new ValidacionNegocioException("Hay un producto repetido en el pedido");
             }
             if (r.bultos() == 0 && r.unidades() == 0) {
                 throw new ValidacionNegocioException("Cada producto tiene que tener al menos un bulto o una unidad");
             }
+            if (r.itemListaId() != null) ids.add(r.itemListaId());
         }
-        Map<Long, ItemPedido> existentes = pedido.getItems().stream()
-                .collect(Collectors.toMap(i -> i.getItemLista().getId(), Function.identity()));
+        Map<String, ItemPedido> existentes = pedido.getItems().stream()
+                .collect(Collectors.toMap(ItemPedido::clave, Function.identity()));
         Map<Long, Oferta> ofertas = listaService.ofertas(ids);
+        Map<Long, Integer> stock = new HashMap<>();
 
-        pedido.getItems().removeIf(i -> !ids.contains(i.getItemLista().getId()));
+        pedido.getItems().removeIf(i -> {
+            boolean sale = !claves.contains(i.clave());
+            if (sale && i.isDesdeStock()) stock.merge(i.getProducto().getId(), -i.getCantidadTotal(), Integer::sum);
+            return sale;
+        });
         for (ItemPedidoRequest r : pedidos) {
-            ItemPedido linea = existentes.get(r.itemListaId());
+            ItemPedido linea = existentes.get(r.clave());
+            int anterior = linea != null ? linea.getCantidadTotal() : 0;
+            if (r.productoStockId() != null) {
+                if (linea == null) {
+                    StockService.PrecioStock p = stockService.precioDeVenta(r.productoStockId());
+                    linea = new ItemPedido(pedido, p.producto(), p.presentacion(), p.unidadesPorBulto(), p.precioUnitario(),
+                            p.costoUnitario());
+                    pedido.getItems().add(linea);
+                }
+                linea.setCantidad(r.bultos(), r.unidades());
+                stock.merge(r.productoStockId(), linea.getCantidadTotal() - anterior, Integer::sum);
+                continue;
+            }
             if (linea == null) {
                 Oferta oferta = ofertas.get(r.itemListaId());
                 if (oferta == null) {
@@ -239,6 +274,15 @@ public class PedidoService {
             linea.setCantidad(r.bultos(), r.unidades());
         }
         pedido.recalcularTotal();
+        return stock;
+    }
+
+    /** Lo que el pedido se lleva del depósito sale del stock; lo que devuelve, vuelve. */
+    private void moverStock(Long pedidoId, Map<Long, Integer> llevados, String emailUsuario) {
+        // Primero las devoluciones, así un cambio de cantidad nunca choca con el límite.
+        llevados.entrySet().stream()
+                .sorted(java.util.Map.Entry.comparingByValue())
+                .forEach(e -> stockService.moverPorPedido(e.getKey(), -e.getValue(), pedidoId, emailUsuario));
     }
 
     private Pedido obtener(Long id) {
