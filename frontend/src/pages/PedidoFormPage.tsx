@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { InputRef } from 'antd';
 import {
-  Alert, Button, Card, Empty, Flex, Input, InputNumber, Modal, Select, Space, Spin, Table, Tag, Typography, message,
+  Alert, Button, Card, Empty, Flex, Input, InputNumber, Modal, Popconfirm, Select, Space, Spin, Table, Tag, Typography, message,
 } from 'antd';
-import { DeleteOutlined, FileTextOutlined, InboxOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { DeleteOutlined, FileTextOutlined, InboxOutlined, PlusOutlined, SearchOutlined, SyncOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
 import { catalogoDeLaSemana } from '../api/listas';
 import { listarClientes } from '../api/clientes';
-import { actualizarPedido, bultosDeLaSemana, crearPedido, obtenerPedido } from '../api/pedidos';
+import { actualizarPedido, bultosDeLaSemana, crearPedido, obtenerPedido, preciosActuales } from '../api/pedidos';
 import { stockDisponible } from '../api/stock';
 import { BultosAbiertos } from '../components/BultosAbiertos';
 import { ItemMovil } from '../components/ItemMovil';
@@ -56,10 +56,27 @@ function NotaBulto({ b }: { b?: BultoConsolidado }) {
   );
 }
 
+/** Las líneas del formulario a partir de un pedido guardado (con el precio con que se tomó). */
+function lineasDe(p: Pedido): Linea[] {
+  return p.items.map((i) => ({
+    clave: i.desdeStock ? claveStock(i.productoId) : claveLista(i.itemListaId!),
+    itemListaId: i.itemListaId,
+    productoStockId: i.desdeStock ? i.productoId : null,
+    descripcion: i.descripcion,
+    presentacion: i.presentacion,
+    proveedorNombre: i.proveedorNombre,
+    unidadesPorBulto: i.unidadesPorBulto,
+    precioUnitario: i.precioUnitario,
+    bultos: i.bultos,
+    unidades: i.unidades,
+  }));
+}
+
 interface Borrador {
   clienteId?: number;
   observaciones: string;
   lineas: Linea[];
+  recalcularPrecios?: boolean;
 }
 
 function leerBorrador(clave: string): Borrador | null {
@@ -91,6 +108,8 @@ export function PedidoFormPage() {
   // al volver a entrar se recupera. Se borra al guardar el pedido o al tocar "Volver".
   const claveBorrador = `borrador_pedido_${usuario?.id ?? 0}_${pedidoId ?? "nuevo"}`;
   const [borradorListo, setBorradorListo] = useState(false);
+  // "Recalcular precios" (dueño): los precios de hoy se guardan junto con el pedido.
+  const [recalcularAlGuardar, setRecalcularAlGuardar] = useState(false);
 
   const editable = hasRole('DUENO', 'VENDEDOR') && (!pedido || pedido.estado === 'PENDIENTE');
 
@@ -117,24 +136,14 @@ export function PedidoFormPage() {
           setPedido(p);
           setClienteId(p.clienteId);
           setObservaciones(p.observaciones ?? '');
-          setLineas(p.items.map((i) => ({
-            clave: i.desdeStock ? claveStock(i.productoId) : claveLista(i.itemListaId!),
-            itemListaId: i.itemListaId,
-            productoStockId: i.desdeStock ? i.productoId : null,
-            descripcion: i.descripcion,
-            presentacion: i.presentacion,
-            proveedorNombre: i.proveedorNombre,
-            unidadesPorBulto: i.unidadesPorBulto,
-            precioUnitario: i.precioUnitario, // el precio con el que se tomó
-            bultos: i.bultos,
-            unidades: i.unidades,
-                })));
+          setLineas(lineasDe(p));
         }
         const borrador = leerBorrador(claveBorrador);
         if (borrador && (!p || p.estado === 'PENDIENTE')) {
           setClienteId(borrador.clienteId);
           setObservaciones(borrador.observaciones);
           setLineas(borrador.lineas);
+          setRecalcularAlGuardar(!!borrador.recalcularPrecios);
           message.info('Se recuperó el pedido que estabas cargando');
         }
         setBorradorListo(true);
@@ -172,9 +181,9 @@ export function PedidoFormPage() {
     if (!clienteId && !observaciones && lineas.length === 0) {
       localStorage.removeItem(claveBorrador);
     } else {
-      localStorage.setItem(claveBorrador, JSON.stringify({ clienteId, observaciones, lineas }));
+      localStorage.setItem(claveBorrador, JSON.stringify({ clienteId, observaciones, lineas, recalcularPrecios: recalcularAlGuardar }));
     }
-  }, [borradorListo, claveBorrador, clienteId, observaciones, lineas]);
+  }, [borradorListo, claveBorrador, clienteId, observaciones, lineas, recalcularAlGuardar]);
 
   function volver() {
     localStorage.removeItem(claveBorrador);
@@ -348,6 +357,31 @@ export function PedidoFormPage() {
     message.success(`Agregadas ${fila.faltanParaCerrar} u. de ${fila.nombre}: bulto completo`);
   }
 
+  // Solo el dueño, en un pedido pendiente ya guardado: las líneas toman en pantalla el precio de hoy (por
+  // ejemplo, después de cargarle al cliente un margen especial). Se guarda recién con "Guardar cambios";
+  // con "Volver" queda como estaba.
+  const [recalculando, setRecalculando] = useState(false);
+  async function recalcular() {
+    if (!pedidoId) return;
+    setRecalculando(true);
+    try {
+      const precios = new Map((await preciosActuales(pedidoId)).map((p) => [p.clave, p.precioUnitario]));
+      const nuevas = lineas.map((l) => (precios.has(l.clave) ? { ...l, precioUnitario: precios.get(l.clave)! } : l));
+      const nuevoTotal = nuevas.reduce((s, l) => s + cantidad(l) * l.precioUnitario, 0);
+      setLineas(nuevas);
+      setRecalcularAlGuardar(true);
+      if (Math.abs(nuevoTotal - total) < 0.005) {
+        message.info('Los precios ya estaban al día');
+      } else {
+        message.success(`Precios de hoy: ${formatearPesos(total)} → ${formatearPesos(nuevoTotal)}. Tocá "Guardar cambios" para que queden.`, 6);
+      }
+    } catch (err) {
+      message.error(mensajeDeError(err, 'No se pudieron recalcular los precios'));
+    } finally {
+      setRecalculando(false);
+    }
+  }
+
   async function guardar() {
     if (!clienteId) {
       message.warning('Elegí el cliente');
@@ -365,6 +399,7 @@ export function PedidoFormPage() {
     const payload = {
       clienteId,
       observaciones: observaciones.trim() || null,
+      recalcularPrecios: recalcularAlGuardar || undefined,
       items: lineas.map((l) => ({
         itemListaId: l.itemListaId, productoStockId: l.productoStockId, bultos: l.bultos, unidades: l.unidades,
       })),
@@ -632,6 +667,16 @@ export function PedidoFormPage() {
           title={`Productos del pedido (${lineas.length})`}
           extra={!esCelular && <Typography.Title level={4} style={{ margin: 0 }}>Total {formatearPesos(total)}</Typography.Title>}
         >
+          {hasRole('DUENO') && pedido?.estado === 'PENDIENTE' && (
+            <Flex justify="end" style={{ marginBottom: 12 }}>
+              <Popconfirm
+                title="¿Recalcular los precios?"
+                description={<div style={{ maxWidth: 280 }}>Cada producto toma el precio de hoy, con los márgenes actuales (incluido el especial del cliente). Se guarda recién al tocar &quot;Guardar cambios&quot;; con &quot;Volver&quot; queda como estaba.</div>}
+                okText="Recalcular" cancelText="No" onConfirm={recalcular}>
+                <Button size="small" icon={<SyncOutlined />} loading={recalculando}>Recalcular precios</Button>
+              </Popconfirm>
+            </Flex>
+          )}
           {lineas.length === 0 ? (
             <Empty description="Buscá productos arriba y agregalos" />
           ) : (

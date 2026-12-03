@@ -103,6 +103,12 @@ public class ItemPedido {
         setCantidad(total / unidadesPorBulto, total % unidadesPorBulto);
     }
 
+    /** Recalcular precios: la línea toma el precio de hoy (mismo costo, margen actual). */
+    public void setPrecioUnitario(BigDecimal precioUnitario) {
+        this.precioUnitario = precioUnitario;
+        this.subtotal = precioUnitario.multiply(BigDecimal.valueOf(cantidadTotal));
+    }
+
     public void setCostoUnitario(BigDecimal costoUnitario) {
         this.costoUnitario = costoUnitario;
     }

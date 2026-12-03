@@ -139,6 +139,39 @@ class PedidoIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void recalcularPreciosAplicaElMargenEspecialAUnPedidoYaTomado() throws Exception {
+        JsonNode pedido = crear(admin, "{\"itemListaId\":%d,\"bultos\":1,\"unidades\":0}".formatted(yerbaItem));
+        assertThat(pedido.get("total").decimalValue()).isEqualByComparingTo("10000");
+        // Después se le carga el 2% al cliente: el pedido no cambia solo...
+        mockMvc.perform(put("/api/clientes/" + clienteId + "/margenes").header("Authorization", admin)
+                        .contentType("application/json")
+                        .content("[{\"proveedorId\":%d,\"margenPorcentaje\":2}]".formatted(proveedorId)))
+                .andExpect(status().isOk());
+        long id = pedido.get("id").asLong();
+        assertThat(json(mockMvc.perform(get("/api/pedidos/" + id).header("Authorization", admin))).get("total").decimalValue())
+                .isEqualByComparingTo("10000");
+        // Ver los precios de hoy no guarda nada.
+        JsonNode precios = json(mockMvc.perform(get("/api/pedidos/" + id + "/precios-actuales").header("Authorization", admin))
+                .andExpect(status().isOk()));
+        assertThat(precios.get(0).get("clave").asText()).isEqualTo("L" + yerbaItem);
+        assertThat(precios.get(0).get("precioUnitario").decimalValue()).isEqualByComparingTo("1020");
+        assertThat(json(mockMvc.perform(get("/api/pedidos/" + id).header("Authorization", admin))).get("total").decimalValue())
+                .isEqualByComparingTo("10000");
+        // Guardar sin pedir el recálculo tampoco cambia los precios...
+        String items = "{\"itemListaId\":%d,\"bultos\":1,\"unidades\":0}".formatted(yerbaItem);
+        mockMvc.perform(put("/api/pedidos/" + id).header("Authorization", admin).contentType("application/json")
+                .content(body(clienteId, items))).andExpect(status().isOk());
+        assertThat(json(mockMvc.perform(get("/api/pedidos/" + id).header("Authorization", admin))).get("total").decimalValue())
+                .isEqualByComparingTo("10000");
+        // ...recién al guardar con recalcularPrecios.
+        String conRecalculo = "{\"clienteId\":%d,\"items\":[%s],\"recalcularPrecios\":true}".formatted(clienteId, items);
+        JsonNode recalculado = json(mockMvc.perform(put("/api/pedidos/" + id).header("Authorization", admin)
+                .contentType("application/json").content(conRecalculo)).andExpect(status().isOk()));
+        assertThat(recalculado.get("total").decimalValue()).isEqualByComparingTo("10200");
+        assertThat(linea(recalculado, yerbaItem).get("precioUnitario").decimalValue()).isEqualByComparingTo("1020");
+    }
+
+    @Test
     void elConsolidadoDeLaSemanaSumaLosPedidosYMuestraElBultoAbierto() throws Exception {
         // aceite: bulto de 12. Un cliente pide 6, otro 7 → 13 u. = 1 bulto + 1 suelta, faltan 11.
         crear(admin, "{\"itemListaId\":%d,\"bultos\":0,\"unidades\":6}".formatted(aceiteItem));

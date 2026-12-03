@@ -4,6 +4,8 @@ import type { BultoConsolidado, EstadoPedido, Pedido } from '../types';
 export interface PedidoPayload {
   clienteId: number;
   observaciones: string | null;
+  /** Solo el dueño, al editar: las líneas toman el precio de hoy. */
+  recalcularPrecios?: boolean;
   /** Cada línea es de la lista de la semana (itemListaId) o del depósito (productoStockId). */
   items: { itemListaId: number | null; productoStockId: number | null; bultos: number; unidades: number }[];
 }
@@ -42,4 +44,12 @@ export async function cancelarPedido(id: number): Promise<Pedido> {
 
 export async function bultosDeLaSemana(): Promise<BultoConsolidado[]> {
   return (await apiClient.get<BultoConsolidado[]>('/api/pedidos/bultos')).data;
+}
+
+/**
+ * Solo el dueño: qué precio tendría hoy cada línea del pedido pendiente (márgenes actuales, incluido el especial
+ * del cliente). No guarda nada: se aplica al guardar el pedido con recalcularPrecios.
+ */
+export async function preciosActuales(id: number): Promise<{ clave: string; precioUnitario: number }[]> {
+  return (await apiClient.get<{ clave: string; precioUnitario: number }[]>(`/api/pedidos/${id}/precios-actuales`)).data;
 }

@@ -121,8 +121,15 @@ public class PedidoService {
         }
         pedido.setObservaciones(vacioANull(request.observaciones()));
         moverStock(id, aplicarItems(pedido, request.items()), emailUsuario);
+        String recalculo = "";
+        if (Boolean.TRUE.equals(request.recalcularPrecios())) {
+            if (usuario(emailUsuario).getRol() != com.distribuidora.core.usuario.Rol.DUENO) {
+                throw new ValidacionNegocioException("Solo el dueño puede recalcular los precios de un pedido");
+            }
+            recalculo = " (precios recalculados: " + recalcularPrecios(pedido) + " líneas)";
+        }
         auditoriaService.registrar(emailUsuario, "Pedido", id, AccionAuditoria.ACTUALIZAR,
-                "Pedido editado: $" + totalAnterior + " → $" + pedido.getTotal());
+                "Pedido editado: $" + totalAnterior + " → $" + pedido.getTotal() + recalculo);
         return PedidoResponse.detalle(pedido);
     }
 
@@ -148,6 +155,56 @@ public class PedidoService {
         moverStock(id, devueltos, emailUsuario);
         auditoriaService.registrar(emailUsuario, "Pedido", id, AccionAuditoria.ACTUALIZAR, "Pedido cancelado");
         return PedidoResponse.detalle(pedido);
+    }
+
+    /**
+     * El dueño cambió un margen (por ejemplo, el especial de un cliente) y quiere que un pedido pendiente ya
+     * tomado lo refleje. Esto solo dice qué precio tendría hoy cada línea (mismo costo, márgenes actuales); la
+     * pantalla los muestra y se guardan recién al guardar el pedido con recalcularPrecios = true.
+     */
+    @Transactional(readOnly = true)
+    public List<com.distribuidora.pedidos.dto.PrecioActualResponse> preciosActuales(Long id) {
+        Pedido pedido = obtener(id);
+        exigirPendiente(pedido);
+        return preciosDeHoy(pedido).entrySet().stream()
+                .map(e -> new com.distribuidora.pedidos.dto.PrecioActualResponse(e.getKey(), e.getValue()))
+                .toList();
+    }
+
+    /** clave de línea → precio de hoy. Las que no se pueden recalcular (ya no están en el depósito) no figuran. */
+    private Map<String, java.math.BigDecimal> preciosDeHoy(Pedido pedido) {
+        Map<Long, java.math.BigDecimal> margenesCliente = margenClienteService.porProveedor(pedido.getCliente().getId());
+        Map<Long, Oferta> ofertas = listaService.ofertas(pedido.getItems().stream()
+                .filter(i -> !i.isDesdeStock()).map(i -> i.getItemLista().getId()).toList(), margenesCliente);
+        Map<String, java.math.BigDecimal> precios = new HashMap<>();
+        for (ItemPedido linea : pedido.getItems()) {
+            if (linea.isDesdeStock()) {
+                try {
+                    precios.put(linea.clave(), stockService.precioDeVenta(linea.getProducto().getId(), margenesCliente).precioUnitario());
+                } catch (ValidacionNegocioException e) {
+                    // ya no figura en el depósito: conserva su precio
+                }
+            } else {
+                Oferta oferta = ofertas.get(linea.getItemLista().getId());
+                if (oferta != null) precios.put(linea.clave(), oferta.precio().precioUnitario());
+            }
+        }
+        return precios;
+    }
+
+    /** Aplica los precios de hoy a todas las líneas; devuelve cuántas cambiaron. */
+    private int recalcularPrecios(Pedido pedido) {
+        Map<String, java.math.BigDecimal> precios = preciosDeHoy(pedido);
+        int cambiadas = 0;
+        for (ItemPedido linea : pedido.getItems()) {
+            java.math.BigDecimal nuevo = precios.get(linea.clave());
+            if (nuevo != null && nuevo.compareTo(linea.getPrecioUnitario()) != 0) {
+                linea.setPrecioUnitario(nuevo);
+                cambiadas++;
+            }
+        }
+        pedido.recalcularTotal();
+        return cambiadas;
     }
 
     /**

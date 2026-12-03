@@ -72,6 +72,16 @@ public class PedidoController {
         return pedidoService.entregar(id, principal.getName());
     }
 
+    /**
+     * Solo el dueño: qué precio tendría hoy cada línea del pedido pendiente (márgenes actuales, incluido el
+     * especial del cliente). No guarda nada: se aplica al guardar el pedido con recalcularPrecios = true.
+     */
+    @GetMapping("/{id}/precios-actuales")
+    @PreAuthorize("hasRole('DUENO')")
+    public List<com.distribuidora.pedidos.dto.PrecioActualResponse> preciosActuales(@PathVariable Long id) {
+        return pedidoService.preciosActuales(id);
+    }
+
     @PostMapping("/{id}/cancelar")
     @PreAuthorize("hasAnyRole('DUENO', 'VENDEDOR')")
     public PedidoResponse cancelar(@PathVariable Long id, Principal principal) {
