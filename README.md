@@ -26,6 +26,10 @@ Distintos a los del ERP de panadería para poder correr los dos a la vez:
 
 Usuario inicial (solo desarrollo): `admin@distribuidora.local` / `changeme123`.
 
+## Despliegue
+
+Prueba gratis en la web con Supabase (base) y Render (backend en Docker y página): `render.yaml` y `backend/Dockerfile`. Paso a paso en [docs/DESPLIEGUE.md](docs/DESPLIEGUE.md).
+
 ## Módulos implementados
 - **Celular**: la app se adapta a pantallas chicas (menos de 768 px). Menú en panel lateral (botón ☰); tomar pedido, pedidos, clientes (con su cuenta corriente), lista de la semana y bultos abiertos se ven como listas en vez de tablas, con botones grandes y, al tomar pedido, el total y "Confirmar" fijos abajo. Las demás tablas se deslizan de costado.
 - **Usuario y modo oscuro**: arriba a la derecha, un botón con el nombre despliega el rol, el cambio a modo claro/oscuro y Salir. El modo por defecto sigue al del celular o la compu; si se cambia, queda guardado en ese dispositivo (`frontend/src/tema/TemaContext.tsx`). El remito siempre se ve e imprime en blanco (en modo oscuro, sobre fondo gris) y en el login el logo pasa a blanco.

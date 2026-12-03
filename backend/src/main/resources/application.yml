@@ -19,4 +19,5 @@ app:
     expiration-minutes: 60
 
 server:
-  port: ${SERVER_PORT:8081}
+  # Render y Railway pasan el puerto en PORT.
+  port: ${PORT:${SERVER_PORT:8081}}
