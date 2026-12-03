@@ -54,7 +54,7 @@ const GRUPOS: { titulo: string; color: string; accesos: Acceso[] }[] = [
       { key: '/empleados', icono: <IdcardOutlined />, descripcion: 'Pagos, lo que sacan del depósito y lo que deben' },
       { key: '/mi-cuenta', icono: <SolutionOutlined />, descripcion: 'Lo que te pagaron y lo que sacaste' },
       { key: '/reportes', icono: <BarChartOutlined />, descripcion: 'Gráficos de ventas, ganancia y qué conviene' },
-      { key: '/cuentas', icono: <BankOutlined />, descripcion: 'Cuentas para transferencias' },
+      { key: '/cuentas', icono: <BankOutlined />, descripcion: 'Cuentas para transferencias y lo que nos deben o les debemos a los socios' },
       { key: '/configuracion', icono: <SettingOutlined />, descripcion: 'Margen general' },
       { key: '/auditoria', icono: <AuditOutlined />, descripcion: 'Quién hizo qué y cuándo' },
       { key: '/usuarios', icono: <UserOutlined />, descripcion: 'Usuarios y roles' },

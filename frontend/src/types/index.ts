@@ -237,6 +237,44 @@ export interface CuentaDestino {
   titular: string | null;
   aliasCbu: string | null;
   activa: boolean;
+  /** De qué socio es; null = de la distribuidora. */
+  socioId: number | null;
+}
+
+/** Socio de la distribuidora. saldo: + nos debe, − le debemos (0 si es dueño). */
+export interface Socio {
+  id: number;
+  nombre: string;
+  telefono: string | null;
+  notas: string | null;
+  esDueno: boolean;
+  activo: boolean;
+  cuentas: string[];
+  cobradoEnCuentas: number;
+  saldo: number;
+}
+
+export type TipoMovimientoSocio = 'PRESTAMO' | 'DEVOLUCION' | 'ENTREGA_COBRADO' | 'PAGO_GASTO';
+
+/** Fila de la cuenta de un socio: debe suma a lo que nos debe, haber a lo que le debemos. */
+export interface MovimientoSocio {
+  fecha: string;
+  origen: 'COBRO' | 'GASTO' | TipoMovimientoSocio;
+  movimientoId: number | null;
+  referenciaId: number | null;
+  descripcion: string;
+  medio: TipoMedio;
+  debe: number;
+  haber: number;
+  saldo: number | null;
+  usuarioNombre: string;
+  anulado: boolean;
+  motivoAnulacion: string | null;
+}
+
+export interface CuentaSocio {
+  socio: Socio;
+  movimientos: MovimientoSocio[];
 }
 
 export type TipoMedio = 'EFECTIVO' | 'TRANSFERENCIA';

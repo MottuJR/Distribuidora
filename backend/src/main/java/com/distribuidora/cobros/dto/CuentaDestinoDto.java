@@ -10,10 +10,12 @@ public record CuentaDestinoDto(
         @NotBlank @Size(max = 100) String nombre,
         @Size(max = 150) String titular,
         @Size(max = 100) String aliasCbu,
-        Boolean activa
+        Boolean activa,
+        /** De qué socio es; null = de la distribuidora. */
+        Long socioId
 ) {
 
     public static CuentaDestinoDto from(CuentaDestino c) {
-        return new CuentaDestinoDto(c.getId(), c.getNombre(), c.getTitular(), c.getAliasCbu(), c.isActiva());
+        return new CuentaDestinoDto(c.getId(), c.getNombre(), c.getTitular(), c.getAliasCbu(), c.isActiva(), c.getSocioId());
     }
 }

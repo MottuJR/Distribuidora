@@ -24,7 +24,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: '/gastos', label: 'Gastos', roles: ['DUENO'] },
   { key: '/empleados', label: 'Empleados', roles: ['DUENO'] },
   { key: '/reportes', label: 'Reportes', roles: ['DUENO'] },
-  { key: '/cuentas', label: 'Cuentas', roles: ['DUENO'] },
+  { key: '/cuentas', label: 'Socios y cuentas', roles: ['DUENO'] },
   { key: '/configuracion', label: 'Configuración', roles: ['DUENO'] },
   { key: '/auditoria', label: 'Auditoría', roles: ['DUENO'] },
   { key: '/usuarios', label: 'Usuarios', roles: ['DUENO'] },

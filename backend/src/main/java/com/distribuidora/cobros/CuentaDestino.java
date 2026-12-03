@@ -29,6 +29,10 @@ public class CuentaDestino extends Auditable {
     @Column(nullable = false)
     private boolean activa = true;
 
+    /** De qué socio es (ver módulo socios); null = de la distribuidora. */
+    @Column(name = "socio_id")
+    private Long socioId;
+
     protected CuentaDestino() {
     }
 
@@ -45,4 +49,6 @@ public class CuentaDestino extends Auditable {
     public void setAliasCbu(String aliasCbu) { this.aliasCbu = aliasCbu; }
     public boolean isActiva() { return activa; }
     public void setActiva(boolean activa) { this.activa = activa; }
+    public Long getSocioId() { return socioId; }
+    public void setSocioId(Long socioId) { this.socioId = socioId; }
 }

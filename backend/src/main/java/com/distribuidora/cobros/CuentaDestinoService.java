@@ -1,5 +1,6 @@
 package com.distribuidora.cobros;
 
+import com.distribuidora.socios.SocioRepository;
 import com.distribuidora.cobros.dto.CuentaDestinoDto;
 import com.distribuidora.core.auditoria.AccionAuditoria;
 import com.distribuidora.core.auditoria.AuditoriaService;
@@ -15,10 +16,13 @@ public class CuentaDestinoService {
 
     private final CuentaDestinoRepository repository;
     private final AuditoriaService auditoriaService;
+    private final SocioRepository socioRepository;
 
-    public CuentaDestinoService(CuentaDestinoRepository repository, AuditoriaService auditoriaService) {
+    public CuentaDestinoService(CuentaDestinoRepository repository, AuditoriaService auditoriaService,
+                                SocioRepository socioRepository) {
         this.repository = repository;
         this.auditoriaService = auditoriaService;
+        this.socioRepository = socioRepository;
     }
 
     @Transactional(readOnly = true)
@@ -60,7 +64,11 @@ public class CuentaDestinoService {
         return CuentaDestinoDto.from(cuenta);
     }
 
-    private static void aplicar(CuentaDestino c, CuentaDestinoDto dto) {
+    private void aplicar(CuentaDestino c, CuentaDestinoDto dto) {
+        if (dto.socioId() != null && !socioRepository.existsById(dto.socioId())) {
+            throw new RecursoNoEncontradoException("Socio no encontrado: " + dto.socioId());
+        }
+        c.setSocioId(dto.socioId());
         c.setTitular(dto.titular() == null || dto.titular().isBlank() ? null : dto.titular().trim());
         c.setAliasCbu(dto.aliasCbu() == null || dto.aliasCbu().isBlank() ? null : dto.aliasCbu().trim());
     }

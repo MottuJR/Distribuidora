@@ -102,6 +102,7 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 - Un pago puede combinar **efectivo + una o más transferencias**.
 - Cada transferencia: cuenta destino (de la distribuidora o de terceros conocidos, ABM de cuentas), fecha, monto y **comprobante adjunto** (imagen/PDF).
 - Cada pago queda registrado con quién lo cobró.
+- **Socios (decidido 2026-12-03)**: las cuentas son de socios que también prestan plata. Cada socio lleva saldo (+ nos debe / − le debemos): cobros por transferencia a sus cuentas (+, automático), gastos pagados por transferencia desde ellas (−, automático), y a mano: nos prestó (−), le devolvimos (+), nos entregó lo cobrado (−), pagó un gasto (−). Los dueños se marcan y no llevan saldo. Socios sin cuenta para los que prestan en efectivo. Solo el dueño lo ve.
 
 ### 3.9 Empleados
 - Pago **semanal**. Cuenta por empleado con movimientos: sueldo devengado, pagos, adelantos, deudas, **consumos de depósito**.
