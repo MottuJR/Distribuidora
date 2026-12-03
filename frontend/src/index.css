@@ -13,18 +13,23 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
-/* Cada módulo del menú principal como una "píldora" separada de sus vecinos, en vez de texto
-   corrido con un simple subrayado al estar activo — ver AppLayout. Antd genera sus estilos con
-   :where() (especificidad cero a propósito) así que estas reglas los pisan sin necesitar !important. */
+/* Módulo activo del menú principal: un bloque recto de toda la altura de la barra, en azul, que se
+   difumina hacia los costados para que se note dónde termina y no parezca pegado al vecino (antes
+   era una píldora redonda). Antd genera sus estilos con :where() (especificidad cero a propósito)
+   así que estas reglas los pisan sin necesitar !important. */
 .ant-menu-horizontal.ant-menu-dark > .ant-menu-item {
-  margin-inline: 4px;
-  padding-inline: 14px;
-  border-radius: 999px;
-  transition: background-color 0.2s ease, transform 0.15s ease;
+  margin-inline: 2px;
+  padding-inline: 18px;
+  border-radius: 0;
+  transition: background 0.2s ease;
 }
 
-.ant-menu-horizontal.ant-menu-dark > .ant-menu-item:hover {
-  transform: translateY(-1px);
+.ant-menu-horizontal.ant-menu-dark > .ant-menu-item-selected {
+  background: linear-gradient(90deg, transparent 0%, #1677ff 18%, #1677ff 82%, transparent 100%);
+}
+
+.ant-menu-horizontal.ant-menu-dark > .ant-menu-item:not(.ant-menu-item-selected):hover {
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.12) 20%, rgba(255, 255, 255, 0.12) 80%, transparent 100%);
 }
 
 .ant-menu-horizontal.ant-menu-dark > .ant-menu-item::after {

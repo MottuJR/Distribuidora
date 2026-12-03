@@ -16,8 +16,8 @@ createRoot(document.getElementById('root')!).render(
         components: {
           Menu: {
             darkItemBg: 'transparent',
-            darkItemSelectedBg: '#1677ff',
-            darkItemHoverBg: 'rgba(255, 255, 255, 0.1)',
+            darkItemSelectedBg: 'transparent', // el degradé del activo está en index.css
+            darkItemHoverBg: 'transparent',
           },
         },
       }}
