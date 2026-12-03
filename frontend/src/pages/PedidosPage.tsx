@@ -11,9 +11,10 @@ import { BultosAbiertos } from '../components/BultosAbiertos';
 import { ItemMovil } from '../components/ItemMovil';
 import { useEsCelular } from '../hooks/useEsCelular';
 import { listarClientes } from '../api/clientes';
+import { listarUsuarios } from '../api/usuarios';
 import { mensajeDeError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { ESTADOS_PEDIDO, type BultoConsolidado, type Cliente, type EstadoPedido, type Pedido } from '../types';
+import { ESTADOS_PEDIDO, type BultoConsolidado, type Cliente, type EstadoPedido, type Pedido, type Usuario } from '../types';
 import { formatearFecha, formatearPesos } from '../utils/formato';
 
 export function PedidosPage() {
@@ -28,6 +29,8 @@ export function PedidosPage() {
   const [cargando, setCargando] = useState(true);
   const [estado, setEstado] = useState<EstadoPedido | undefined>('PENDIENTE');
   const [clienteId, setClienteId] = useState<number>();
+  const [vendedorId, setVendedorId] = useState<number>();
+  const [vendedores, setVendedores] = useState<Usuario[]>([]);
   const [rango, setRango] = useState<[Dayjs, Dayjs] | null>([dayjs().subtract(30, 'day'), dayjs()]);
 
   const [bultos, setBultos] = useState<BultoConsolidado[]>([]);
@@ -39,18 +42,23 @@ export function PedidosPage() {
     buscarPedidos({
       estado,
       clienteId,
+      vendedorId,
       desde: rango?.[0].format('YYYY-MM-DD'),
       hasta: rango?.[1].format('YYYY-MM-DD'),
     })
       .then(setPedidos)
       .catch((err) => message.error(mensajeDeError(err, 'No se pudieron cargar los pedidos')))
       .finally(() => setCargando(false));
-  }, [estado, clienteId, rango]);
+  }, [estado, clienteId, vendedorId, rango]);
 
   useEffect(cargar, [cargar]);
   useEffect(() => {
     listarClientes().then(setClientes).catch(() => undefined);
-  }, []);
+    // Solo el dueño filtra por vendedor (el vendedor ya ve solo los suyos).
+    if (verCostos) {
+      listarUsuarios().then((us) => setVendedores(us.filter((u) => u.rol === 'DUENO' || u.rol === 'VENDEDOR'))).catch(() => undefined);
+    }
+  }, [verCostos]);
 
   async function accion(fn: (id: number) => Promise<Pedido>, id: number, ok: string): Promise<boolean> {
     try {
@@ -145,8 +153,12 @@ export function PedidosPage() {
         }
       >
         <Flex gap={12} wrap align="center" style={{ marginBottom: 16 }}>
-          <Select allowClear placeholder="Estado" style={{ width: 160 }} value={estado} onChange={setEstado}
-            options={Object.entries(ESTADOS_PEDIDO).map(([value, e]) => ({ value, label: e.label }))} />
+          <Select style={{ width: 170 }} value={estado ?? 'TODOS'} onChange={(v) => setEstado(v === 'TODOS' ? undefined : (v as EstadoPedido))}
+            options={[{ value: 'TODOS', label: 'Todos los estados' }, ...Object.entries(ESTADOS_PEDIDO).map(([value, e]) => ({ value, label: e.label }))]} />
+          {verCostos && (
+            <Select style={{ width: esCelular ? '100%' : 200 }} value={vendedorId ?? 0} onChange={(v) => setVendedorId(v || undefined)}
+              options={[{ value: 0, label: 'Todos los vendedores' }, ...vendedores.map((u) => ({ value: u.id, label: u.nombre }))]} />
+          )}
           <Select allowClear showSearch optionFilterProp="label" placeholder="Cliente" style={{ width: esCelular ? '100%' : 240 }}
             value={clienteId} onChange={setClienteId} options={clientes.map((c) => ({ value: c.id, label: c.nombre }))} />
           <DatePicker.RangePicker value={rango} format="DD/MM/YYYY"

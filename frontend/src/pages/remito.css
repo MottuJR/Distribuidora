@@ -1,3 +1,4 @@
+.remito-fondo-oscuro { background: #3a3f47; min-height: 100vh; padding: 1px 0; }
 .remito-pagina { max-width: 800px; margin: 24px auto; padding: 0 16px; color: #000; }
 .remito { background: #fff; border: 1px solid #000; padding: 24px; font-size: 13px; }
 .remito header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; border-bottom: 1px solid #000; padding-bottom: 12px; }
@@ -25,6 +26,7 @@
 }
 
 @media print {
+  .remito-fondo-oscuro { background: none; min-height: 0; padding: 0; }
   .no-imprimir { display: none !important; }
   .remito-pagina { margin: 0; max-width: none; padding: 0; }
   .remito { border: none; padding: 0; }

@@ -197,10 +197,16 @@ public class SocioService {
     }
 
     private static LocalDateTime fechaHora(Object v) {
-        if (v instanceof Timestamp t) return t.toLocalDateTime();
-        if (v instanceof LocalDateTime l) return l;
+        // Hibernate guarda los Instant en UTC en columnas timestamp sin zona: se pasan a la hora local
+        // para ordenarlos junto con los movimientos cargados a mano.
+        if (v instanceof Timestamp t) return deUtc(t.toLocalDateTime());
+        if (v instanceof LocalDateTime l) return deUtc(l);
         if (v instanceof Instant i) return LocalDateTime.ofInstant(i, ZoneId.systemDefault());
         throw new IllegalStateException("Fecha inesperada: " + v);
+    }
+
+    private static LocalDateTime deUtc(LocalDateTime utc) {
+        return LocalDateTime.ofInstant(utc.toInstant(java.time.ZoneOffset.UTC), ZoneId.systemDefault());
     }
 
     private static LocalDate fecha(Object v) {

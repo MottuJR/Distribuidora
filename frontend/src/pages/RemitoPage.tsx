@@ -9,10 +9,12 @@ import type { Cliente, Pedido } from '../types';
 import { formatearPesos } from '../utils/formato';
 import { formatearCantidad } from '../utils/cantidad';
 import './remito.css';
+import { useTema } from '../tema/TemaContext';
 import { LOGO, NOMBRE } from '../marca';
 
 /** Remito imprimible de un pedido (se abre en otra pestaña, sin el menú). */
 export function RemitoPage() {
+  const { oscuro } = useTema();
   const { id } = useParams();
   const [pedido, setPedido] = useState<Pedido | null>(null);
   const [cliente, setCliente] = useState<Cliente | null>(null);
@@ -31,7 +33,9 @@ export function RemitoPage() {
     return <Spin style={{ margin: 48 }} />;
   }
 
+  // En modo oscuro el remito sigue blanco, sobre un fondo gris en vez de negro.
   return (
+    <div className={oscuro ? 'remito-fondo-oscuro' : undefined}>
     <div className="remito-pagina">
       <Flex className="no-imprimir" gap={16} align="center" style={{ marginBottom: 16 }}>
         <Button type="primary" icon={<PrinterOutlined />} onClick={() => window.print()}>Imprimir</Button>
@@ -105,6 +109,7 @@ export function RemitoPage() {
           <div className="firma">Recibí conforme (firma y aclaración)</div>
         </footer>
       </div>
+    </div>
     </div>
   );
 }

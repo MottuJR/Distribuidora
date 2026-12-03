@@ -10,6 +10,7 @@ export interface PedidoPayload {
 
 export interface FiltroPedidos {
   clienteId?: number;
+  vendedorId?: number;
   estado?: EstadoPedido;
   desde?: string;
   hasta?: string;

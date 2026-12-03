@@ -7,6 +7,7 @@ import { primeraRutaPermitida } from '../layout/navItems';
 import { mensajeDeError } from '../api/client';
 import type { Rol } from '../types';
 import { LOGO, NOMBRE } from '../marca';
+import { useTema } from '../tema/TemaContext';
 
 interface LoginFormValues {
   email: string;
@@ -15,6 +16,8 @@ interface LoginFormValues {
 
 export function LoginPage() {
   const { login, isAuthenticated, hasRole } = useAuth();
+  // El logo es negro: en modo oscuro se invierte a blanco para que se vea sobre la tarjeta.
+  const { oscuro } = useTema();
   const navigate = useNavigate();
   const location = useLocation();
   const [error, setError] = useState<string | null>(null);
@@ -60,7 +63,7 @@ export function LoginPage() {
       }}
     >
       <Card style={{ width: 360, maxWidth: 'calc(100vw - 32px)' }}>
-        <img src={LOGO} alt={`Distribuidora ${NOMBRE}`} style={{ width: '100%', display: 'block', margin: '0 auto 20px' }} />
+        <img src={LOGO} alt={`Distribuidora ${NOMBRE}`} style={{ width: '100%', display: 'block', margin: '0 auto 20px', filter: oscuro ? 'invert(1)' : undefined }} />
 
         {error && <Alert type="error" title={error} showIcon style={{ marginBottom: 16 }} />}
 

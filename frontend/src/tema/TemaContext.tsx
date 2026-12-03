@@ -57,6 +57,7 @@ export function TemaProvider({ children }: { children: ReactNode }) {
     });
     // Fondo de las páginas sin Layout (remito) y controles nativos (scroll, inputs de fecha).
     document.documentElement.style.colorScheme = oscuro ? 'dark' : 'light';
+    document.documentElement.dataset.tema = oscuro ? 'oscuro' : 'claro';
     document.body.style.background = oscuro ? '#000' : '#f5f5f5';
   }, [oscuro]);
 

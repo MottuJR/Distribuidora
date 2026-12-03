@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { Button, Drawer, Flex, Layout, Menu, Tag, Tooltip, Typography } from 'antd';
-import { LogoutOutlined, MenuOutlined, MoonOutlined, SunOutlined } from '@ant-design/icons';
+import { Button, Drawer, Dropdown, Flex, Layout, Menu, Tag, Tooltip, Typography } from 'antd';
+import { DownOutlined, LogoutOutlined, MenuOutlined, MoonOutlined, SunOutlined, UserOutlined } from '@ant-design/icons';
 import { useTema } from '../tema/TemaContext';
 import { useEsCelular } from '../hooks/useEsCelular';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -16,20 +16,31 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const esCelular = useEsCelular();
   const [menuAbierto, setMenuAbierto] = useState(false);
   const { oscuro, setModo } = useTema();
-  // Sol/luna: pasa al otro modo y queda guardado en este dispositivo.
-  const botonTema = (
-    <Tooltip title={oscuro ? 'Modo claro' : 'Modo oscuro'}>
-      <Button type="text" aria-label={oscuro ? 'Modo claro' : 'Modo oscuro'} onClick={() => setModo(oscuro ? 'claro' : 'oscuro')}
-        icon={oscuro ? <SunOutlined style={{ color: 'white', fontSize: 18 }} /> : <MoonOutlined style={{ color: 'white', fontSize: 18 }} />} />
-    </Tooltip>
-  );
-
   const items = NAV_ITEMS.filter((item) => hasRole(...item.roles)).map((item) => ({
     key: item.key,
     label: item.label,
   }));
 
   const rol = ROLES.find((r) => r.value === usuario?.rol)?.label ?? usuario?.rol;
+
+  // Usuario: un solo botón con el nombre que despliega el rol, el modo claro/oscuro (queda guardado
+  // en este dispositivo) y Salir, en vez de tenerlos sueltos en la barra.
+  const menuUsuario = (
+    <Dropdown trigger={['click']} placement="bottomRight" menu={{
+      items: [
+        { key: 'quien', disabled: true, style: { cursor: 'default' },
+          label: <div><Typography.Text strong>{usuario?.nombre}</Typography.Text><br /><Tag color="blue" style={{ marginTop: 4 }}>{rol}</Tag></div> },
+        { type: 'divider' },
+        { key: 'tema', icon: oscuro ? <SunOutlined /> : <MoonOutlined />, label: oscuro ? 'Modo claro' : 'Modo oscuro',
+          onClick: () => setModo(oscuro ? 'claro' : 'oscuro') },
+        { key: 'salir', icon: <LogoutOutlined />, label: 'Salir', danger: true, onClick: logout },
+      ],
+    }}>
+      <Button type="text" aria-label="Usuario" style={{ color: 'white', paddingInline: 8 }} icon={<UserOutlined style={{ fontSize: 18 }} />}>
+        {!esCelular && <>{usuario?.nombre} <DownOutlined style={{ fontSize: 10 }} /></>}
+      </Button>
+    </Dropdown>
+  );
 
   // En el celular: barra corta con botón de menú (panel lateral con todos los módulos).
   if (esCelular) {
@@ -49,7 +60,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             textOverflow: 'ellipsis' }}>
             {location.pathname === '/inicio' ? '' : NAV_ITEMS.find((i) => location.pathname === i.key || location.pathname.startsWith(i.key + '/'))?.label}
           </Typography.Text>
-          {botonTema}
+          {menuUsuario}
         </Layout.Header>
         <Drawer open={menuAbierto} placement="left" size={280} onClose={() => setMenuAbierto(false)}
           title={<><div>{usuario?.nombre}</div><Tag color="blue">{rol}</Tag></>}
@@ -93,14 +104,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           />
         </div>
 
-        <Flex align="center" gap={12}>
-          <Tag color="blue">{rol}</Tag>
-          <Typography.Text style={{ color: 'white' }}>{usuario?.nombre}</Typography.Text>
-          {botonTema}
-          <Button icon={<LogoutOutlined />} onClick={logout}>
-            Salir
-          </Button>
-        </Flex>
+        {menuUsuario}
       </Layout.Header>
 
       <Layout.Content style={{ padding: 24 }}>{children}</Layout.Content>
