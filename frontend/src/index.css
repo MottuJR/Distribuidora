@@ -13,23 +13,29 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
-/* Módulo activo del menú principal: un bloque recto de toda la altura de la barra, en azul, que se
-   difumina hacia los costados para que se note dónde termina y no parezca pegado al vecino (antes
-   era una píldora redonda). Antd genera sus estilos con :where() (especificidad cero a propósito)
+/* Módulo activo del menú principal como una pestaña: del color del fondo de la página, con las
+   esquinas de arriba redondeadas y pegada al borde de abajo de la barra, como una carpeta abierta
+   que se une con la pantalla. Antd genera sus estilos con :where() (especificidad cero a propósito)
    así que estas reglas los pisan sin necesitar !important. */
 .ant-menu-horizontal.ant-menu-dark > .ant-menu-item {
   margin-inline: 2px;
-  padding-inline: 18px;
-  border-radius: 0;
-  transition: background 0.2s ease;
+  padding-inline: 16px;
+  margin-top: 12px;
+  height: 52px;
+  line-height: 52px;
+  border-radius: 10px 10px 0 0;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-.ant-menu-horizontal.ant-menu-dark > .ant-menu-item-selected {
-  background: linear-gradient(90deg, transparent 0%, #1677ff 18%, #1677ff 82%, transparent 100%);
+.ant-menu-horizontal.ant-menu-dark > .ant-menu-item-selected,
+.ant-menu-horizontal.ant-menu-dark > .ant-menu-item-selected a {
+  background: #f5f5f5; /* el fondo de la página (colorBgLayout de antd) */
+  color: rgba(0, 0, 0, 0.88);
+  font-weight: 600;
 }
 
 .ant-menu-horizontal.ant-menu-dark > .ant-menu-item:not(.ant-menu-item-selected):hover {
-  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.12) 20%, rgba(255, 255, 255, 0.12) 80%, transparent 100%);
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .ant-menu-horizontal.ant-menu-dark > .ant-menu-item::after {
