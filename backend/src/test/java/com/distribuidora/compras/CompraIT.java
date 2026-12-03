@@ -207,6 +207,12 @@ class CompraIT extends AbstractIntegrationTest {
                 .andExpect(status().isConflict()); // sin confirmar
         mockMvc.perform(post("/api/compras/" + compraId + "/confirmar").header("Authorization", admin)).andExpect(status().isOk());
 
+        // Empezar a mano y volver atrás: queda como antes de empezar la recepción.
+        mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/a-mano").header("Authorization", admin)).andExpect(status().isOk());
+        JsonNode deshecha = json(mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/deshacer").header("Authorization", admin))
+                .andExpect(status().isOk()));
+        assertThat(deshecha.get("recepcionIniciada").asBoolean()).isFalse();
+
         // El mayorista trajo 1 bulto de A (a otro precio), 2 de B y algo que no está en la lista.
         byte[] pdf = RemitoDePrueba.pdf("Presupuesto N\u00ba 30.248", "Fecha: 01/12/2026",
                 "0000" + codigoA + " - ACEITE " + sufijo + " 12,00 1 110,00 1.320,00",
@@ -240,6 +246,9 @@ class CompraIT extends AbstractIntegrationTest {
                 .contentType("application/json").content(faltante)).andExpect(status().isOk());
         JsonNode p2 = json(mockMvc.perform(get("/api/pedidos/" + pedido2).header("Authorization", admin)));
         assertThat(p2.get("faltantes")).hasSize(1);
+        // Con faltantes sacados a pedidos no se puede volver atrás.
+        mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/deshacer").header("Authorization", admin))
+                .andExpect(status().isBadRequest());
         assertThat(p2.get("faltantes").get(0).get("unidades").asInt()).isEqualTo(1);
         assertThat(p2.get("items").get(0).get("cantidadTotal").asInt()).isEqualTo(6);
 

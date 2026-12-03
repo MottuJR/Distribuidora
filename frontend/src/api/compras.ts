@@ -50,6 +50,11 @@ export async function cargarRemito(id: number, archivo: File): Promise<Compra> {
 }
 
 /** Sin remito en PDF: se da por hecho que llegó todo lo comprado y se corrige a mano. */
+/** Vuelve atrás la recepción empezada, para elegir de nuevo remito o a mano. */
+export async function deshacerRecepcion(id: number): Promise<Compra> {
+  return (await apiClient.post<Compra>(`/api/compras/${id}/recepcion/deshacer`)).data;
+}
+
 export async function recibirAMano(id: number): Promise<Compra> {
   return (await apiClient.post<Compra>(`/api/compras/${id}/recepcion/a-mano`)).data;
 }

@@ -118,6 +118,11 @@ public class CompraController {
         return compraService.devolverFaltante(id, faltanteId, principal.getName());
     }
 
+    @PostMapping("/{id}/recepcion/deshacer")
+    public CompraResponse deshacerRecepcion(@PathVariable Long id, Principal principal) {
+        return compraService.deshacerRecepcion(id, principal.getName());
+    }
+
     @PostMapping("/{id}/recepcion/cerrar")
     public CompraResponse cerrarRecepcion(@PathVariable Long id, Principal principal) {
         return compraService.cerrarRecepcion(id, principal.getName());

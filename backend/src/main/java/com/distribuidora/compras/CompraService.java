@@ -371,6 +371,26 @@ public class CompraService {
         return detalle(compra);
     }
 
+    /**
+     * Vuelve atrás la recepción empezada (remito o a mano) para elegir de nuevo cómo cargarla. Si ya se
+     * le sacaron faltantes a pedidos, primero hay que devolverlos.
+     */
+    @Transactional
+    public CompraResponse deshacerRecepcion(Long compraId, String emailUsuario) {
+        Compra compra = obtener(compraId);
+        exigirConfirmada(compra);
+        if (!pedidoService.faltantesDeCompra(compraId).isEmpty()) {
+            throw new ValidacionNegocioException("Primero devolvé a los pedidos lo que se les sacó por faltantes");
+        }
+        compra.getItems().removeIf(i -> i.unidadesCompradas() == 0);
+        compra.getItems().forEach(i -> { i.setUnidadesRecibidas(null); i.setCostoRemito(null); i.setDestinoExtra(null); });
+        sinProductoRepository.borrarDeCompra(compraId);
+        remitoRepository.findById(compraId).ifPresent(remitoRepository::delete);
+        compra.datosRemito(null, null);
+        auditoriaService.registrar(emailUsuario, "Compra", compraId, AccionAuditoria.ACTUALIZAR, "Recepción deshecha");
+        return detalle(compra);
+    }
+
     /** Correcciones: lo que llegó de cada producto, su precio y qué hacer con lo que vino de más. */
     @Transactional
     public CompraResponse actualizarRecepcion(Long compraId, RecepcionRequest request, String emailUsuario) {

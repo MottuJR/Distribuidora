@@ -112,13 +112,13 @@ public class SocioService {
             LocalDateTime cuando = fechaHora(f[2]);
             filas.add(new Fila(cuando, cuando.toLocalDate(), "COBRO", null, ((Number) f[1]).longValue(),
                     "Cobro N° " + f[1] + " de " + f[5] + " a " + f[4], "TRANSFERENCIA", (BigDecimal) f[3],
-                    (String) f[6], false, null, f[7] == null ? null : ((Number) f[7]).longValue()));
+                    (String) f[6], Boolean.TRUE.equals(f[8]), (String) f[9], f[7] == null ? null : ((Number) f[7]).longValue()));
         }
         for (Object[] f : movimientoRepository.gastosDesdeCuentas(socioId)) {
             LocalDate fecha = fecha(f[1]);
             filas.add(new Fila(fecha.atStartOfDay(), fecha, "GASTO", null, ((Number) f[0]).longValue(),
                     "Gasto N° " + f[0] + " (" + f[4] + ": " + f[5] + ") desde " + f[3], "TRANSFERENCIA",
-                    ((BigDecimal) f[2]).negate(), (String) f[6], false, null, null));
+                    ((BigDecimal) f[2]).negate(), (String) f[6], Boolean.TRUE.equals(f[7]), (String) f[8], null));
         }
         for (MovimientoSocio m : movimientoRepository.deSocio(socioId)) {
             LocalDateTime creado = m.getCreatedAt() != null ? LocalDateTime.ofInstant(m.getCreatedAt(), ZoneId.systemDefault())

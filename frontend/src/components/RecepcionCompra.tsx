@@ -3,11 +3,11 @@ import {
   Alert, Button, Card, Checkbox, Flex, Input, InputNumber, Modal, Popconfirm, Select, Space, Statistic, Table, Tag, Typography, Upload,
   message,
 } from 'antd';
-import { CheckOutlined, EditOutlined, FilePdfOutlined, SearchOutlined, UndoOutlined, UploadOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, CheckOutlined, EditOutlined, FilePdfOutlined, SearchOutlined, UndoOutlined, UploadOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { Link } from 'react-router-dom';
 import {
-  actualizarRecepcion, cargarRemito, cerrarRecepcion, devolverFaltante, recibirAMano, sacarFaltante, verRemito,
+  actualizarRecepcion, cargarRemito, cerrarRecepcion, deshacerRecepcion, devolverFaltante, recibirAMano, sacarFaltante, verRemito,
   type CambioRecepcion,
 } from '../api/compras';
 import { mensajeDeError } from '../api/client';
@@ -265,6 +265,14 @@ export function RecepcionCompra({ compra, onCambio }: Props) {
             </Button>
           )}
           {subirRemito}
+          <Popconfirm title="¿Volver atrás?"
+            description={compra.faltantes.length > 0
+              ? 'Primero devolvé a los pedidos lo que se les sacó por faltantes.'
+              : 'Se descarta lo cargado de la recepción (y el remito) y volvés a elegir cómo cargarla.'}
+            okText="Volver atrás" cancelText="Cancelar" okButtonProps={{ disabled: compra.faltantes.length > 0 }}
+            onConfirm={() => void hacer(() => deshacerRecepcion(compra.id), 'Recepción deshecha')}>
+            <Button icon={<ArrowLeftOutlined />} loading={ocupado}>Volver atrás</Button>
+          </Popconfirm>
         </Flex>
       )}
 

@@ -49,6 +49,15 @@ class SocioIT extends AbstractIntegrationTest {
         cobrar(cuenta, 3000);
         assertThat(saldo(socio)).isEqualTo("3000");
 
+        // Un cobro anulado no cuenta, pero sigue a la vista en su cuenta como anulado.
+        long anuladoId = cobrar(cuenta, 700);
+        mockMvc.perform(post("/api/cobros/" + anuladoId + "/anular").header("Authorization", admin).contentType("application/json")
+                .content("{\"motivo\":\"Error\"}")).andExpect(status().isOk());
+        assertThat(saldo(socio)).isEqualTo("3000");
+        JsonNode conAnulado = json(mockMvc.perform(get("/api/socios/" + socio + "/cuenta").header("Authorization", admin)));
+        assertThat(conAnulado.get("movimientos").get(0).get("anulado").asBoolean()).isTrue();
+        assertThat(conAnulado.get("movimientos").get(0).get("motivoAnulacion").asText()).isEqualTo("Error");
+
         // Pagó un gasto desde su cuenta: se descuenta solo.
         long categoria = json(mockMvc.perform(get("/api/categorias-gasto").header("Authorization", admin))).get(0).get("id").asLong();
         mockMvc.perform(post("/api/gastos").header("Authorization", admin).contentType("application/json").content(
@@ -63,7 +72,7 @@ class SocioIT extends AbstractIntegrationTest {
         assertThat(saldo(socio)).isEqualTo("-6500");
 
         JsonNode cuentaSocio = json(mockMvc.perform(get("/api/socios/" + socio + "/cuenta").header("Authorization", admin)));
-        assertThat(cuentaSocio.get("movimientos")).hasSize(5);
+        assertThat(cuentaSocio.get("movimientos")).hasSize(6);
         assertThat(cuentaSocio.get("socio").get("cuentas").get(0).asText()).isEqualTo("MP Juan " + sufijo);
         assertThat(cuentaSocio.get("socio").get("cobradoEnCuentas").decimalValue()).isEqualByComparingTo("3000");
 
@@ -93,7 +102,7 @@ class SocioIT extends AbstractIntegrationTest {
         JsonNode anulado = json(mockMvc.perform(post("/api/socios/movimientos/" + prestamoId + "/anular").header("Authorization", admin)
                 .contentType("application/json").content("{\"motivo\":\"Era de otro socio\"}")).andExpect(status().isOk()));
         assertThat(anulado.get("socio").get("saldo").decimalValue()).isEqualByComparingTo("3500");
-        assertThat(anulado.get("movimientos")).hasSize(5);
+        assertThat(anulado.get("movimientos")).hasSize(6);
         mockMvc.perform(post("/api/socios/movimientos/" + prestamoId + "/anular").header("Authorization", admin)
                 .contentType("application/json").content("{\"motivo\":\"otra vez\"}")).andExpect(status().isConflict());
     }
@@ -124,10 +133,10 @@ class SocioIT extends AbstractIntegrationTest {
                 .content("{\"nombre\":\"%s\",\"socioId\":%d}".formatted(nombre, socioId))).andExpect(status().isCreated())).get("id").asLong();
     }
 
-    private void cobrar(long cuentaId, int monto) throws Exception {
-        mockMvc.perform(post("/api/cobros").header("Authorization", admin).contentType("application/json").content(
+    private long cobrar(long cuentaId, int monto) throws Exception {
+        return json(mockMvc.perform(post("/api/cobros").header("Authorization", admin).contentType("application/json").content(
                 "{\"clienteId\":%d,\"pedidoId\":null,\"medios\":[{\"tipo\":\"TRANSFERENCIA\",\"monto\":%d,\"cuentaDestinoId\":%d}]}"
-                        .formatted(clienteId, monto, cuentaId))).andExpect(status().isCreated());
+                        .formatted(clienteId, monto, cuentaId))).andExpect(status().isCreated())).get("id").asLong();
     }
 
     private JsonNode movimiento(long socioId, String tipo, String medio, String monto) throws Exception {

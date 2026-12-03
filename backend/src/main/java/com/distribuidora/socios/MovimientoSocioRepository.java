@@ -15,27 +15,27 @@ public interface MovimientoSocioRepository extends JpaRepository<MovimientoSocio
     @Query("select m from MovimientoSocio m join fetch m.usuario where m.socio.id = :socioId")
     List<MovimientoSocio> deSocio(Long socioId);
 
-    /** id medio, id cobro, fecha, monto, cuenta, cliente, quién cobró, comprobante. */
+    /** id medio, id cobro, fecha, monto, cuenta, cliente, quién cobró, comprobante, anulado, motivo (también los anulados, para que quede el registro). */
     @Query(value = """
-            select m.id, c.id as cobro_id, c.fecha, m.monto, cd.nombre as cuenta, cl.nombre as cliente, u.nombre as usuario, m.comprobante_id
+            select m.id, c.id as cobro_id, c.fecha, m.monto, cd.nombre as cuenta, cl.nombre as cliente, u.nombre as usuario, m.comprobante_id, c.anulado, c.motivo_anulacion
             from medios_cobro m
             join cobros c on c.id = m.cobro_id
             join cuentas_destino cd on cd.id = m.cuenta_destino_id
             join clientes cl on cl.id = c.cliente_id
             join usuarios u on u.id = c.usuario_id
-            where cd.socio_id = :socioId and m.tipo = 'TRANSFERENCIA' and not c.anulado
+            where cd.socio_id = :socioId and m.tipo = 'TRANSFERENCIA'
             """, nativeQuery = true)
     List<Object[]> cobrosEnCuentas(Long socioId);
 
-    /** id gasto, fecha, lo pagado (sin lo descontado de consumos), cuenta, categoría, descripción, quién lo cargó. */
+    /** id gasto, fecha, lo pagado (sin lo descontado de consumos), cuenta, categoría, descripción, quién lo cargó, anulado, motivo. */
     @Query(value = """
             select g.id, g.fecha, g.monto - g.descuento_consumos as pagado, cd.nombre as cuenta, cat.nombre as categoria,
-                   g.descripcion, u.nombre as usuario
+                   g.descripcion, u.nombre as usuario, g.anulado, g.motivo_anulacion
             from gastos g
             join cuentas_destino cd on cd.id = g.cuenta_id
             join categorias_gasto cat on cat.id = g.categoria_id
             join usuarios u on u.id = g.usuario_id
-            where cd.socio_id = :socioId and g.medio = 'TRANSFERENCIA' and not g.anulado
+            where cd.socio_id = :socioId and g.medio = 'TRANSFERENCIA'
               and g.monto - g.descuento_consumos > 0
             """, nativeQuery = true)
     List<Object[]> gastosDesdeCuentas(Long socioId);

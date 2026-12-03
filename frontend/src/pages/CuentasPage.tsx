@@ -350,7 +350,8 @@ export function CuentasPage() {
               ))
             ) : (
               <Table size="small" columns={columnasMovimientos} dataSource={ficha.movimientos}
-                rowKey={(m) => `${m.origen}-${m.movimientoId ?? m.referenciaId}`} pagination={{ pageSize: 20, hideOnSinglePage: true }}
+                // Un cobro repartido en dos cuentas del socio da dos filas con el mismo cobro: la clave es la posición.
+                rowKey={(m) => String(ficha.movimientos.indexOf(m))} pagination={{ pageSize: 20, hideOnSinglePage: true }}
                 locale={{ emptyText: 'Sin movimientos' }} />
             )}
           </>
