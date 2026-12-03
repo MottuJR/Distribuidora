@@ -6,7 +6,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { NAV_ITEMS } from './navItems';
 import { ROLES } from '../types';
-import { NOMBRE } from '../marca';
+import { COLOR_BARRA, LOGO_ICONO_BLANCO, NOMBRE } from '../marca';
 
 export function AppLayout({ children }: { children: ReactNode }) {
   const { usuario, logout, hasRole } = useAuth();
@@ -26,14 +26,16 @@ export function AppLayout({ children }: { children: ReactNode }) {
   if (esCelular) {
     return (
       <Layout style={{ minHeight: '100%' }}>
-        <Layout.Header style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#1677ff', padding: '0 8px',
+        <Layout.Header style={{ display: 'flex', alignItems: 'center', gap: 8, background: COLOR_BARRA, padding: '0 8px',
           position: 'sticky', top: 0, zIndex: 10, height: 52, lineHeight: '52px' }}>
           <Button type="text" size="large" aria-label="Menú" icon={<MenuOutlined style={{ color: 'white', fontSize: 20 }} />}
             onClick={() => setMenuAbierto(true)} />
-          <Typography.Title level={4} style={{ color: 'white', margin: 0, cursor: 'pointer', whiteSpace: 'nowrap' }}
-            onClick={() => navigate('/inicio')}>
-            {NOMBRE}
-          </Typography.Title>
+          <Flex align="center" gap={6} style={{ cursor: 'pointer' }} onClick={() => navigate('/inicio')}>
+            <img src={LOGO_ICONO_BLANCO} alt="" style={{ height: 34, display: 'block' }} />
+            <Typography.Title level={4} style={{ color: 'white', margin: 0, whiteSpace: 'nowrap', fontFamily: 'Georgia, serif' }}>
+              {NOMBRE}
+            </Typography.Title>
+          </Flex>
           <Typography.Text style={{ color: 'rgba(255,255,255,0.85)', flex: 1, whiteSpace: 'nowrap', overflow: 'hidden',
             textOverflow: 'ellipsis' }}>
             {location.pathname === '/inicio' ? '' : NAV_ITEMS.find((i) => location.pathname === i.key || location.pathname.startsWith(i.key + '/'))?.label}
@@ -53,13 +55,16 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   return (
     <Layout style={{ minHeight: '100%' }}>
-      <Layout.Header style={{ display: 'flex', alignItems: 'center', gap: 24, background: '#1677ff' }}>
+      <Layout.Header style={{ display: 'flex', alignItems: 'center', gap: 24, background: COLOR_BARRA }}>
         {/* El nombre lleva al Inicio, donde están todos los módulos en tarjetas. */}
         <Tooltip title="Ir al inicio">
-          <Typography.Title level={3} style={{ color: 'white', margin: 0, whiteSpace: 'nowrap', cursor: 'pointer' }}
-            onClick={() => navigate('/inicio')}>
-            {NOMBRE}
-          </Typography.Title>
+          {/* El logo entero a esta altura deja el texto ilegible: el ícono y el nombre aparte. */}
+          <Flex align="center" gap={8} style={{ cursor: 'pointer' }} onClick={() => navigate('/inicio')}>
+            <img src={LOGO_ICONO_BLANCO} alt="" style={{ height: 46, display: 'block' }} />
+            <Typography.Title level={3} style={{ color: 'white', margin: 0, whiteSpace: 'nowrap', fontFamily: 'Georgia, serif' }}>
+              {NOMBRE}
+            </Typography.Title>
+          </Flex>
         </Tooltip>
 
         {/* El menú nunca esconde módulos detrás de un "..." (con DUENO viendo los 14, ese

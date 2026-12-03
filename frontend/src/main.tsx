@@ -11,14 +11,13 @@ createRoot(document.getElementById('root')!).render(
       locale={esES}
       theme={{
         token: { colorPrimary: '#1677ff' },
-        // El header y el menú usan el azul primario (ver AppLayout): el ítem activo se resalta con
-        // un navy oscuro para que no se pierda contra el fondo. Para cambiar el color de marca,
-        // tocar acá, en AppLayout y en LoginPage.
+        // La barra es oscura (COLOR_BARRA en marca.ts) con el logo en blanco: el ítem activo del
+        // menú se resalta con el azul primario. Para cambiar colores, tocar acá, en marca.ts y en LoginPage.
         components: {
           Menu: {
             darkItemBg: 'transparent',
-            darkItemSelectedBg: '#001529',
-            darkItemHoverBg: 'rgba(0, 0, 0, 0.2)',
+            darkItemSelectedBg: '#1677ff',
+            darkItemHoverBg: 'rgba(255, 255, 255, 0.1)',
           },
         },
       }}

@@ -9,7 +9,7 @@ import type { Cliente, Pedido } from '../types';
 import { formatearPesos } from '../utils/formato';
 import { formatearCantidad } from '../utils/cantidad';
 import './remito.css';
-import { NOMBRE } from '../marca';
+import { LOGO, NOMBRE } from '../marca';
 
 /** Remito imprimible de un pedido (se abre en otra pestaña, sin el menú). */
 export function RemitoPage() {
@@ -39,27 +39,27 @@ export function RemitoPage() {
       </Flex>
 
       <div className="remito">
+        {/* Como el remito que usaba la distribuidora: cliente a la izquierda, logo a la derecha. */}
         <header>
-          <div>
-            <h1>{NOMBRE}</h1>
-          </div>
-          <div className="remito-numero">
-            <div className="remito-x">X</div>
-            <div>
-              <strong>REMITO N° {String(pedido.id).padStart(8, '0')}</strong>
-              <div>Fecha: {new Date(pedido.fecha).toLocaleDateString('es-AR')}</div>
-              <div className="remito-aviso">Documento no válido como factura</div>
+          <section className="remito-cliente">
+            <div className="remito-cliente-nombre">CLIENTE: {cliente.nombre}</div>
+            {cliente.direccion && <div>DIRECCIÓN: {[cliente.direccion, cliente.localidad].filter(Boolean).join(', ')}</div>}
+            <div>FECHA DE EMISIÓN: {new Date(pedido.fecha).toLocaleDateString('es-AR')}</div>
+            {cliente.telefono && <div>TELÉFONO: {cliente.telefono}</div>}
+            {cliente.cuit && <div>CUIT: {cliente.cuit}</div>}
+            <div>VENDEDOR: {pedido.vendedorNombre}</div>
+          </section>
+          <div className="remito-derecha">
+            <img src={LOGO} alt={`Distribuidora ${NOMBRE}`} className="remito-logo" />
+            <div className="remito-numero">
+              <div className="remito-x">X</div>
+              <div>
+                <strong>REMITO N° {String(pedido.id).padStart(8, '0')}</strong>
+                <div className="remito-aviso">Documento no válido como factura</div>
+              </div>
             </div>
           </div>
         </header>
-
-        <section className="remito-cliente">
-          <div><strong>Cliente:</strong> {cliente.nombre}</div>
-          {cliente.direccion && <div><strong>Dirección:</strong> {[cliente.direccion, cliente.localidad].filter(Boolean).join(', ')}</div>}
-          {cliente.telefono && <div><strong>Teléfono:</strong> {cliente.telefono}</div>}
-          {cliente.cuit && <div><strong>CUIT:</strong> {cliente.cuit}</div>}
-          <div><strong>Vendedor:</strong> {pedido.vendedorNombre}</div>
-        </section>
 
         <table>
           <thead>

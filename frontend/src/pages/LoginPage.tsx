@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { Alert, Button, Card, Form, Input, Typography } from 'antd';
+import { Alert, Button, Card, Form, Input } from 'antd';
 import { LockOutlined, UserOutlined } from '@ant-design/icons';
 import { useNavigate, useLocation, Navigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { primeraRutaPermitida } from '../layout/navItems';
 import { mensajeDeError } from '../api/client';
 import type { Rol } from '../types';
-import { NOMBRE } from '../marca';
+import { LOGO, NOMBRE } from '../marca';
 
 interface LoginFormValues {
   email: string;
@@ -60,10 +60,7 @@ export function LoginPage() {
       }}
     >
       <Card style={{ width: 360, maxWidth: 'calc(100vw - 32px)' }}>
-        <Typography.Title level={2} style={{ textAlign: 'center', marginTop: 0, marginBottom: 4 }}>
-          {NOMBRE}
-        </Typography.Title>
-        <Typography.Paragraph type="secondary" style={{ textAlign: 'center' }}>Distribuidora</Typography.Paragraph>
+        <img src={LOGO} alt={`Distribuidora ${NOMBRE}`} style={{ width: '100%', display: 'block', margin: '0 auto 20px' }} />
 
         {error && <Alert type="error" title={error} showIcon style={{ marginBottom: 16 }} />}
 
