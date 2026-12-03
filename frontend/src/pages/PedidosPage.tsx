@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Card, Col, DatePicker, Flex, Popconfirm, Row, Select, Space, Statistic, Table, Tag, Tooltip, Typography, message } from 'antd';
 import { CheckOutlined, CloseOutlined, EditOutlined, EyeOutlined, FileTextOutlined, PlusOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
@@ -65,7 +65,18 @@ export function PedidosPage() {
   }
 
   // Al entregar se ofrece cobrar en el momento; si no, queda en la cuenta corriente.
+  // "Entregado" abre la ventana de cobro: el pedido se marca entregado recién al confirmar ahí
+  // (cobrando o "Entregar sin cobrar"). Si se cierra o se sale de la pantalla, sigue pendiente.
   const [cobrando, setCobrando] = useState<Pedido | null>(null);
+  const entregados = useRef(new Set<number>());
+
+  /** Marca el pedido entregado una sola vez (si el cobro falla y se reintenta, no lo vuelve a entregar). */
+  async function entregarUnaVez(p: Pedido): Promise<boolean> {
+    if (entregados.current.has(p.id)) return true;
+    const ok = await accion(entregarPedido, p.id, 'Pedido entregado');
+    if (ok) entregados.current.add(p.id);
+    return ok;
+  }
 
   const vigentes = pedidos.filter((p) => p.estado !== 'CANCELADO');
   const total = vigentes.reduce((s, p) => s + p.total, 0);
@@ -107,13 +118,9 @@ export function PedidosPage() {
           </Tooltip>
           {p.estado === 'PENDIENTE' && puedeTomar && (
             <>
-              <Popconfirm title="¿Marcar como entregado?" description="Después podés registrar el cobro."
-                okText="Entregado" cancelText="Volver"
-                onConfirm={async () => {
-                  if (await accion(entregarPedido, p.id, 'Pedido entregado')) setCobrando(p);
-                }}>
-                <Tooltip title="Entregado"><Button type="text" icon={<CheckOutlined />} /></Tooltip>
-              </Popconfirm>
+              <Tooltip title="Entregar y cobrar">
+                <Button type="text" icon={<CheckOutlined />} onClick={() => setCobrando(p)} />
+              </Tooltip>
               <Popconfirm title="¿Cancelar el pedido?" okText="Cancelar pedido" cancelText="Volver" okButtonProps={{ danger: true }}
                 onConfirm={() => accion(cancelarPedido, p.id, 'Pedido cancelado')}>
                 <Tooltip title="Cancelar"><Button type="text" danger icon={<CloseOutlined />} /></Tooltip>
@@ -165,10 +172,7 @@ export function PedidosPage() {
               accion={<Typography.Text strong>{formatearPesos(p.total)}</Typography.Text>}>
               {p.estado === 'PENDIENTE' && puedeTomar && (
                 <Flex gap={8} style={{ marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
-                  <Popconfirm title="¿Marcar como entregado?" okText="Entregado" cancelText="Volver"
-                    onConfirm={async () => { if (await accion(entregarPedido, p.id, 'Pedido entregado')) setCobrando(p); }}>
-                    <Button icon={<CheckOutlined />}>Entregado</Button>
-                  </Popconfirm>
+                  <Button icon={<CheckOutlined />} onClick={() => setCobrando(p)}>Entregar</Button>
                   <Button icon={<FileTextOutlined />} onClick={() => window.open(`/pedidos/${p.id}/remito`, '_blank')}>Remito</Button>
                 </Flex>
               )}
@@ -186,10 +190,16 @@ export function PedidosPage() {
         cliente={cobrando && { id: cobrando.clienteId, nombre: cobrando.clienteNombre }}
         pedidoId={cobrando?.id}
         montoSugerido={cobrando?.total}
-        titulo={cobrando ? `Cobrar pedido N° ${cobrando.id} — ${cobrando.clienteNombre}` : undefined}
-        textoCancelar="No cobra ahora (queda a cuenta)"
+        titulo={cobrando ? `Entregar pedido N° ${cobrando.id} — ${cobrando.clienteNombre}` : undefined}
+        textoCancelar="Volver"
+        textoCobrar="Entregar y cobrar"
+        antesDeCobrar={() => entregarUnaVez(cobrando!)}
+        sinCobrar={{
+          texto: 'Entregar sin cobrar',
+          onClick: async () => { if (await entregarUnaVez(cobrando!)) setCobrando(null); },
+        }}
         onCerrar={() => setCobrando(null)}
-        onCobrado={() => setCobrando(null)}
+        onCobrado={() => { setCobrando(null); cargar(); }}
       />
     </AppLayout>
   );

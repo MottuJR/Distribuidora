@@ -173,8 +173,9 @@ export function ClientesPage() {
         {cuenta && (
           <Flex gap={esCelular ? 16 : 40} wrap style={{ marginBottom: 16 }}>
             <Statistic title="Saldo" valueRender={() => <Saldo valor={cuenta.saldo.saldo} />} />
-            <Statistic title="Entregado" value={formatearPesos(cuenta.saldo.totalEntregado)} />
-            <Statistic title="Cobrado" value={formatearPesos(cuenta.saldo.totalCobrado)} />
+            {/* El vendedor solo necesita saber si debe o tiene a favor; los totales históricos son del dueño. */}
+            {!hasRole('VENDEDOR') && <Statistic title="Entregado" value={formatearPesos(cuenta.saldo.totalEntregado)} />}
+            {!hasRole('VENDEDOR') && <Statistic title="Cobrado" value={formatearPesos(cuenta.saldo.totalCobrado)} />}
           </Flex>
         )}
         <Tabs

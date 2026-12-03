@@ -121,12 +121,13 @@ export function CobrosPage() {
           <Select allowClear showSearch optionFilterProp="label" placeholder="Cliente" style={{ width: 240 }}
             value={clienteId} onChange={setClienteId} options={clientes.map((c) => ({ value: c.id, label: c.nombre }))} />
         </Flex>
-        <Space size={40} wrap style={{ marginBottom: 16 }}>
+        {/* Los totales del período (efectivo, por cuenta) son para el dueño; el vendedor ve solo sus cobros. */}
+        {esDueno && <Space size={40} wrap style={{ marginBottom: 16 }}>
           <Statistic title="Total cobrado" value={formatearPesos(totalGeneral)} />
           {totales.map(([destino, monto]) => (
             <Statistic key={destino} title={destino} value={formatearPesos(monto)} />
           ))}
-        </Space>
+        </Space>}
         <Table columns={columnas} dataSource={cobros} rowKey="id" loading={cargando} pagination={{ pageSize: 50 }} />
       </Card>
       <Modal title={anulando && `Anular cobro N° ${anulando.id} (${formatearPesos(anulando.total)})`} open={anulando != null}
