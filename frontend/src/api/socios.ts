@@ -37,6 +37,13 @@ export async function registrarMovimientoSocio(id: number, payload: MovimientoSo
   return (await apiClient.post<CuentaSocio>(`/api/socios/${id}/movimientos`, payload)).data;
 }
 
+/** Adjunta (o reemplaza) el comprobante de un movimiento por transferencia. */
+export async function adjuntarComprobanteSocio(movimientoId: number, archivo: File): Promise<CuentaSocio> {
+  const form = new FormData();
+  form.append('archivo', archivo);
+  return (await apiClient.post<CuentaSocio>(`/api/socios/movimientos/${movimientoId}/comprobante`, form)).data;
+}
+
 export async function anularMovimientoSocio(movimientoId: number, motivo: string): Promise<CuentaSocio> {
   return (await apiClient.post<CuentaSocio>(`/api/socios/movimientos/${movimientoId}/anular`, { motivo })).data;
 }

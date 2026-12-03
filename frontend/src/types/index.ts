@@ -270,6 +270,8 @@ export interface MovimientoSocio {
   usuarioNombre: string;
   anulado: boolean;
   motivoAnulacion: string | null;
+  /** El de la transferencia (del cobro o del movimiento a mano), si se adjuntó. */
+  comprobanteId: number | null;
 }
 
 export interface CuentaSocio {

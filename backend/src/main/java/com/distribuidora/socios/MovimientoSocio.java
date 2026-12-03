@@ -60,6 +60,9 @@ public class MovimientoSocio extends Auditable {
     @Column(name = "motivo_anulacion", length = 300)
     private String motivoAnulacion;
 
+    @Column(name = "comprobante_id")
+    private Long comprobanteId;
+
     protected MovimientoSocio() {
     }
 
@@ -89,4 +92,6 @@ public class MovimientoSocio extends Auditable {
     public Usuario getUsuario() { return usuario; }
     public boolean isAnulado() { return anulado; }
     public String getMotivoAnulacion() { return motivoAnulacion; }
+    public Long getComprobanteId() { return comprobanteId; }
+    public void setComprobanteId(Long comprobanteId) { this.comprobanteId = comprobanteId; }
 }

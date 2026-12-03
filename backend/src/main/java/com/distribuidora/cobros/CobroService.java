@@ -111,19 +111,24 @@ public class CobroService {
         if (medio.getTipo() != TipoMedio.TRANSFERENCIA) {
             throw new ValidacionNegocioException("Solo las transferencias llevan comprobante");
         }
+        medio.setComprobanteId(guardarComprobante(archivo));
+        auditoriaService.registrar(emailUsuario, "Cobro", cobroId, AccionAuditoria.ACTUALIZAR, "Comprobante adjuntado");
+        return CobroResponse.from(cobro);
+    }
+
+    /** Guarda el archivo de un comprobante (imagen o PDF) y devuelve su id; también lo usan los socios. */
+    @Transactional
+    public Long guardarComprobante(MultipartFile archivo) {
         if (archivo.isEmpty() || archivo.getContentType() == null || !TIPOS_COMPROBANTE.contains(archivo.getContentType())) {
             throw new ValidacionNegocioException("El comprobante tiene que ser una imagen o un PDF");
         }
         try {
-            Comprobante comprobante = comprobanteRepository.save(new Comprobante(
+            return comprobanteRepository.save(new Comprobante(
                     archivo.getOriginalFilename() == null ? "comprobante" : archivo.getOriginalFilename(),
-                    archivo.getContentType(), archivo.getBytes()));
-            medio.setComprobanteId(comprobante.getId());
+                    archivo.getContentType(), archivo.getBytes())).getId();
         } catch (IOException e) {
             throw new ValidacionNegocioException("No se pudo leer el archivo");
         }
-        auditoriaService.registrar(emailUsuario, "Cobro", cobroId, AccionAuditoria.ACTUALIZAR, "Comprobante adjuntado");
-        return CobroResponse.from(cobro);
     }
 
     @Transactional(readOnly = true)

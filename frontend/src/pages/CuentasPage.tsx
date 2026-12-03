@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Alert, Button, Card, DatePicker, Drawer, Flex, Form, Input, InputNumber, Modal, Segmented, Select, Statistic,
-  Switch, Table, Tabs, Tag, Tooltip, Typography, message,
+  Switch, Table, Tabs, Tag, Tooltip, Typography, Upload, message,
 } from 'antd';
-import { EditOutlined, PlusOutlined, ProfileOutlined, StopOutlined } from '@ant-design/icons';
+import { EditOutlined, PaperClipOutlined, PlusOutlined, ProfileOutlined, StopOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { type Dayjs } from 'dayjs';
 import { AppLayout } from '../layout/AppLayout';
-import { actualizarCuenta, crearCuenta, listarCuentas, type CuentaDestinoPayload } from '../api/cobros';
+import { abrirComprobante, actualizarCuenta, crearCuenta, listarCuentas, type CuentaDestinoPayload } from '../api/cobros';
 import {
-  actualizarSocio, anularMovimientoSocio, crearSocio, cuentaSocio, listarSocios, registrarMovimientoSocio, type SocioPayload,
+  actualizarSocio, adjuntarComprobanteSocio, anularMovimientoSocio, crearSocio, cuentaSocio, listarSocios, registrarMovimientoSocio, type SocioPayload,
 } from '../api/socios';
 import { mensajeDeError } from '../api/client';
 import { useEsCelular } from '../hooks/useEsCelular';
@@ -119,8 +119,8 @@ export function CuentasPage() {
   // --- Cuenta de un socio: movimientos ---
   const [ficha, setFicha] = useState<CuentaSocio | null>(null);
   const [movModal, setMovModal] = useState(false);
-  const [mov, setMov] = useState<{ tipo: TipoMovimientoSocio; medio: TipoMedio; monto: number | null; fecha: Dayjs; detalle: string }>(
-    { tipo: 'PRESTAMO', medio: 'EFECTIVO', monto: null, fecha: dayjs(), detalle: '' });
+  const [mov, setMov] = useState<{ tipo: TipoMovimientoSocio; medio: TipoMedio; monto: number | null; fecha: Dayjs; detalle: string; archivo: File | null }>(
+    { tipo: 'PRESTAMO', medio: 'EFECTIVO', monto: null, fecha: dayjs(), detalle: '', archivo: null });
   const [anulando, setAnulando] = useState<MovimientoSocio | null>(null);
   const [motivo, setMotivo] = useState('');
 
@@ -133,10 +133,21 @@ export function CuentasPage() {
     if (!ficha || !mov.monto) return;
     setGuardando(true);
     try {
-      setFicha(await registrarMovimientoSocio(ficha.socio.id, {
+      let cuenta = await registrarMovimientoSocio(ficha.socio.id, {
         tipo: mov.tipo, medio: mov.medio, monto: mov.monto, fecha: mov.fecha.format('YYYY-MM-DD'), detalle: mov.detalle.trim() || null,
-      }));
+      });
+      setFicha(cuenta);
       message.success('Movimiento cargado');
+      // El comprobante se sube después, al movimiento recién creado (el de id más alto).
+      if (mov.medio === 'TRANSFERENCIA' && mov.archivo) {
+        const nuevo = Math.max(...cuenta.movimientos.map((m) => m.movimientoId ?? 0));
+        try {
+          cuenta = await adjuntarComprobanteSocio(nuevo, mov.archivo);
+          setFicha(cuenta);
+        } catch (err) {
+          message.error(mensajeDeError(err, 'Se cargó el movimiento, pero no se pudo subir el comprobante'));
+        }
+      }
       setMovModal(false);
       cargar();
     } catch (err) {
@@ -200,6 +211,29 @@ export function CuentasPage() {
       <Button type="text" danger size="small" icon={<StopOutlined />} onClick={() => { setAnulando(m); setMotivo(''); }} />
     </Tooltip>
   );
+  async function subirComprobante(m: MovimientoSocio, archivo: File) {
+    try {
+      setFicha(await adjuntarComprobanteSocio(m.movimientoId!, archivo));
+      message.success('Comprobante adjuntado');
+    } catch (err) {
+      message.error(mensajeDeError(err, 'No se pudo subir el comprobante'));
+    }
+  }
+  // Ver el comprobante si tiene (también los de los cobros); si es una transferencia cargada a mano sin
+  // comprobante, adjuntarlo.
+  const comprobante = (m: MovimientoSocio) => m.comprobanteId != null ? (
+    <Tooltip title="Ver comprobante">
+      <Button type="text" size="small" icon={<PaperClipOutlined />}
+        onClick={() => abrirComprobante(m.comprobanteId!).catch(() => message.error('No se pudo abrir el comprobante'))} />
+    </Tooltip>
+  ) : m.movimientoId != null && m.medio === 'TRANSFERENCIA' && !m.anulado && (
+    <Upload accept="image/*,application/pdf" maxCount={1} showUploadList={false}
+      beforeUpload={(f) => { subirComprobante(m, f); return false; }}>
+      <Tooltip title="Adjuntar comprobante">
+        <Button type="text" size="small" icon={<PaperClipOutlined />} style={{ opacity: 0.45 }} />
+      </Tooltip>
+    </Upload>
+  );
   const descripcion = (m: MovimientoSocio) => (
     <>
       {m.anulado ? <Typography.Text delete>{m.descripcion}</Typography.Text> : m.descripcion}
@@ -216,7 +250,7 @@ export function CuentasPage() {
     { title: 'A favor nuestro', dataIndex: 'debe', align: 'right', render: (v: number) => (v ? formatearPesos(v) : '') },
     { title: 'A favor del socio', dataIndex: 'haber', align: 'right', render: (v: number) => (v ? formatearPesos(v) : '') },
     ...(ficha?.socio.esDueno ? [] : [{ title: 'Saldo', align: 'right' as const, render: (_: unknown, m: MovimientoSocio) => <SaldoValor valor={m.saldo} /> }]),
-    { width: 40, render: (_, m) => anular(m) },
+    { width: 76, render: (_, m) => <Flex>{comprobante(m)}{anular(m)}</Flex> },
   ];
 
   const tablaSocios = esCelular ? (
@@ -290,7 +324,7 @@ export function CuentasPage() {
         title={ficha && <>{ficha.socio.nombre} {ficha.socio.esDueno && <Tag>Dueño</Tag>}</>}
         extra={ficha && !ficha.socio.esDueno && (
           <Button type="primary" icon={<PlusOutlined />} onClick={() => {
-            setMov({ tipo: 'PRESTAMO', medio: 'EFECTIVO', monto: null, fecha: dayjs(), detalle: '' });
+            setMov({ tipo: 'PRESTAMO', medio: 'EFECTIVO', monto: null, fecha: dayjs(), detalle: '', archivo: null });
             setMovModal(true);
           }}>{esCelular ? 'Cargar' : 'Cargar movimiento'}</Button>
         )}>
@@ -311,7 +345,7 @@ export function CuentasPage() {
                   accion={<Flex vertical align="end">
                     {m.debe ? <span>+{formatearPesos(m.debe)} a favor nuestro</span> : <Typography.Text type="danger">+{formatearPesos(m.haber)} a favor del socio</Typography.Text>}
                     <span style={{ fontSize: 12 }}><SaldoValor valor={m.saldo} /></span>
-                    {anular(m)}
+                    <Flex>{comprobante(m)}{anular(m)}</Flex>
                   </Flex>} />
               ))
             ) : (
@@ -336,6 +370,14 @@ export function CuentasPage() {
             <DatePicker value={mov.fecha} format="DD/MM/YYYY" allowClear={false} disabledDate={(d) => d.isAfter(dayjs(), 'day')}
               onChange={(fecha) => setMov({ ...mov, fecha: fecha ?? dayjs() })} />
           </Flex>
+          {mov.medio === 'TRANSFERENCIA' && (
+            <Upload accept="image/*,application/pdf" maxCount={1} showUploadList={false}
+              beforeUpload={(f) => { setMov({ ...mov, archivo: f }); return false; }}>
+              <Button icon={<PaperClipOutlined />} type={mov.archivo ? 'primary' : 'default'} ghost={!!mov.archivo}>
+                {mov.archivo ? mov.archivo.name.slice(0, 24) : 'Comprobante (opcional)'}
+              </Button>
+            </Upload>
+          )}
           <Input placeholder="Detalle (opcional)" maxLength={300} value={mov.detalle} onChange={(e) => setMov({ ...mov, detalle: e.target.value })} />
         </Flex>
       </Modal>

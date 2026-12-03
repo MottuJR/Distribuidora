@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -14,6 +15,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -64,6 +66,24 @@ class SocioIT extends AbstractIntegrationTest {
         assertThat(cuentaSocio.get("movimientos")).hasSize(5);
         assertThat(cuentaSocio.get("socio").get("cuentas").get(0).asText()).isEqualTo("MP Juan " + sufijo);
         assertThat(cuentaSocio.get("socio").get("cobradoEnCuentas").decimalValue()).isEqualByComparingTo("3000");
+
+        // Comprobante de la devolución por transferencia; al préstamo en efectivo no se le puede adjuntar.
+        long devolucionId = 0, prestamoEfectivoId = 0;
+        for (JsonNode m : cuentaSocio.get("movimientos")) {
+            if (m.get("origen").asText().equals("DEVOLUCION")) devolucionId = m.get("movimientoId").asLong();
+            if (m.get("origen").asText().equals("PRESTAMO")) prestamoEfectivoId = m.get("movimientoId").asLong();
+        }
+        MockMultipartFile archivo = new MockMultipartFile("archivo", "transf.png", "image/png", new byte[]{1, 2, 3});
+        JsonNode conComprobante = json(mockMvc.perform(multipart("/api/socios/movimientos/" + devolucionId + "/comprobante").file(archivo)
+                .header("Authorization", admin)).andExpect(status().isOk()));
+        long comprobanteId = 0;
+        for (JsonNode m : conComprobante.get("movimientos")) {
+            if (m.get("movimientoId").asLong() == devolucionId) comprobanteId = m.get("comprobanteId").asLong();
+        }
+        assertThat(comprobanteId).isPositive();
+        mockMvc.perform(get("/api/comprobantes/" + comprobanteId).header("Authorization", admin)).andExpect(status().isOk());
+        mockMvc.perform(multipart("/api/socios/movimientos/" + prestamoEfectivoId + "/comprobante").file(archivo)
+                .header("Authorization", admin)).andExpect(status().isBadRequest());
 
         // Anular el préstamo: deja de contar, pero queda a la vista.
         long prestamoId = 0;

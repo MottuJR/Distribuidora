@@ -15,9 +15,9 @@ public interface MovimientoSocioRepository extends JpaRepository<MovimientoSocio
     @Query("select m from MovimientoSocio m join fetch m.usuario where m.socio.id = :socioId")
     List<MovimientoSocio> deSocio(Long socioId);
 
-    /** id medio, id cobro, fecha, monto, cuenta, cliente, quién cobró. */
+    /** id medio, id cobro, fecha, monto, cuenta, cliente, quién cobró, comprobante. */
     @Query(value = """
-            select m.id, c.id as cobro_id, c.fecha, m.monto, cd.nombre as cuenta, cl.nombre as cliente, u.nombre as usuario
+            select m.id, c.id as cobro_id, c.fecha, m.monto, cd.nombre as cuenta, cl.nombre as cliente, u.nombre as usuario, m.comprobante_id
             from medios_cobro m
             join cobros c on c.id = m.cobro_id
             join cuentas_destino cd on cd.id = m.cuenta_destino_id

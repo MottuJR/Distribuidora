@@ -6,6 +6,8 @@ import com.distribuidora.socios.dto.MovimientoSocioRequest;
 import com.distribuidora.socios.dto.SocioRequest;
 import com.distribuidora.socios.dto.SocioResponse;
 import jakarta.validation.Valid;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -58,6 +60,11 @@ public class SocioController {
     public CuentaSocioResponse registrar(@PathVariable Long id, @Valid @RequestBody MovimientoSocioRequest request,
                                          Principal principal) {
         return service.registrarMovimiento(id, request, principal.getName());
+    }
+
+    @PostMapping("/movimientos/{id}/comprobante")
+    public CuentaSocioResponse adjuntarComprobante(@PathVariable Long id, @RequestParam MultipartFile archivo, Principal principal) {
+        return service.adjuntarComprobante(id, archivo, principal.getName());
     }
 
     @PostMapping("/movimientos/{id}/anular")
