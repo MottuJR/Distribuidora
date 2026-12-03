@@ -10,9 +10,10 @@ RUN mvn -q -B -DskipTests package && cp target/*.jar app.jar
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 COPY --from=build /app/app.jar app.jar
+# TieredStopAtLevel=1: arranca más rápido con poco procesador (plan gratis de Render).
 # Hora de Argentina: las fechas del día (pedidos, cobros, reportes) se calculan con la zona del servidor.
 ENV TZ=America/Argentina/Buenos_Aires \
     SPRING_PROFILES_ACTIVE=prod \
-    JAVA_OPTS="-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -Xss512k"
+    JAVA_OPTS="-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -Xss512k -XX:TieredStopAtLevel=1"
 EXPOSE 8081
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -Duser.timezone=$TZ -jar app.jar"]

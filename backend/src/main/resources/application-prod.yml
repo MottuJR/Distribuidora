@@ -1,7 +1,8 @@
 spring:
   datasource:
-    # Supabase (y la mayoría de las bases en la nube) exige SSL: DB_SSLMODE=require por defecto.
-    url: jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${POSTGRES_DB}?sslmode=${DB_SSLMODE:require}
+    # Supabase (y la mayoría de las bases en la nube) exige SSL: DB_SSLMODE=require por defecto. Los
+    # tiempos largos son para el plan gratis de Render, donde la primera conexión segura es lenta.
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${POSTGRES_DB}?sslmode=${DB_SSLMODE:require}&connectTimeout=60&sslResponseTimeout=60000
     username: ${POSTGRES_USER}
     password: ${POSTGRES_PASSWORD}
     hikari:
@@ -9,6 +10,11 @@ spring:
       maximum-pool-size: ${DB_POOL_SIZE:5}
   jpa:
     show-sql: false
+  # En el plan gratis de Render (muy poco procesador) la primera conexión segura puede tardar o cortarse:
+  # Flyway reintenta en vez de tirar abajo el arranque.
+  flyway:
+    connect-retries: 10
+    connect-retries-interval: 5s
 
 app:
   jwt:
