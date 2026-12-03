@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { InputRef } from 'antd';
 import {
-  Alert, Button, Card, Empty, Flex, Input, InputNumber, Select, Space, Spin, Table, Tag, Typography, message,
+  Alert, Button, Card, Empty, Flex, Input, InputNumber, Modal, Select, Space, Spin, Table, Tag, Typography, message,
 } from 'antd';
 import { DeleteOutlined, FileTextOutlined, InboxOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
@@ -147,8 +148,21 @@ export function PedidoFormPage() {
     return hay + guardado;
   }
 
+  // Al tocar "Agregar" se abre una ventana para cargar ahí mismo los bultos y unidades que pide el
+  // cliente (antes entraba con 0 y había que completarlo después en la lista del pedido).
+  const [agregando, setAgregando] = useState<Linea | null>(null);
+  const [cantBultos, setCantBultos] = useState<number | null>(null);
+  const [cantUnidades, setCantUnidades] = useState<number | null>(null);
+  const busquedaRef = useRef<InputRef>(null);
+
+  function abrirCantidad(linea: Linea) {
+    setCantBultos(null);
+    setCantUnidades(null);
+    setAgregando(linea);
+  }
+
   function agregarStock(s: ItemStock) {
-    setLineas((ls) => [...ls, {
+    abrirCantidad({
       clave: claveStock(s.productoId),
       itemListaId: null,
       productoStockId: s.productoId,
@@ -159,11 +173,11 @@ export function PedidoFormPage() {
       precioUnitario: s.precioUnitario,
       bultos: 0,
       unidades: 0,
-    }]);
+    });
   }
 
   function agregar(item: ItemLista) {
-    setLineas((ls) => [...ls, {
+    abrirCantidad({
       clave: claveLista(item.itemId),
       itemListaId: item.itemId,
       productoStockId: null,
@@ -174,7 +188,28 @@ export function PedidoFormPage() {
       precioUnitario: item.precioUnitario,
       bultos: 0,
       unidades: 0,
-    }]);
+    });
+  }
+
+  const cantidadAgregando = agregando ? (cantBultos ?? 0) * agregando.unidadesPorBulto + (cantUnidades ?? 0) : 0;
+  const maximoAgregando = agregando?.productoStockId != null ? maximoStock(agregando.productoStockId) : null;
+
+  function confirmarAgregar() {
+    if (!agregando) return;
+    if (cantidadAgregando === 0) {
+      message.warning('Poné cuántos bultos o unidades lleva');
+      return;
+    }
+    if (maximoAgregando != null && cantidadAgregando > maximoAgregando) {
+      message.warning(`En el depósito hay ${maximoAgregando} u.`);
+      return;
+    }
+    const linea = { ...agregando, bultos: cantBultos ?? 0, unidades: cantUnidades ?? 0 };
+    setLineas((ls) => [...ls, linea]);
+    setAgregando(null);
+    message.success(`${linea.descripcion}: ${cantidadAgregando} u. agregadas`);
+    // Para seguir cargando: la búsqueda queda seleccionada, se escribe encima el próximo producto.
+    if (linea.itemListaId != null && !esCelular) setTimeout(() => busquedaRef.current?.select(), 300);
   }
 
   function cambiar(clave: string, campo: 'bultos' | 'unidades', valor: number | null) {
@@ -495,7 +530,7 @@ export function PedidoFormPage() {
               <Alert type="warning" showIcon title="No hay listas vigentes: cargá la lista de la semana primero." />
             ) : (
               <>
-                <Input autoFocus={!esCelular} allowClear size="large" prefix={<SearchOutlined />}
+                <Input ref={busquedaRef} autoFocus={!esCelular} allowClear size="large" prefix={<SearchOutlined />}
                   placeholder={esCelular ? 'Buscar producto o código' : 'Buscar por nombre, presentación o código (ej: yerba playadito 1kg)'}
                   value={busqueda} onChange={(e) => setBusqueda(e.target.value)} style={{ marginBottom: 8 }} />
                 {busqueda.trim().length >= 2 && (esCelular ? resultadosMovil :
@@ -550,6 +585,49 @@ export function PedidoFormPage() {
           <BultosAbiertos filas={[...bultosConEstePedido.values()]} onCompletar={completar}
             titulo="Bultos abiertos de la semana (contando este pedido)" />
         )}
+
+        <Modal open={agregando != null} title={agregando?.descripcion} okText="Agregar al pedido" cancelText="Cancelar"
+          onOk={confirmarAgregar} onCancel={() => setAgregando(null)} destroyOnHidden width={420}
+          okButtonProps={{ size: 'large', disabled: cantidadAgregando === 0 }} cancelButtonProps={{ size: 'large' }}>
+          {agregando && (
+            <Flex vertical gap={12}>
+              <Typography.Text type="secondary">
+                {detalleDe(agregando.presentacion, agregando.proveedorNombre, agregando.unidadesPorBulto)}
+                {' · '}u. {formatearPesos(agregando.precioUnitario)}
+                {maximoAgregando != null && <> · hay <b>{maximoAgregando} u.</b> en el depósito</>}
+              </Typography.Text>
+              <Flex gap={12} wrap>
+                <Flex vertical gap={4}>
+                  <span>Bultos (de {agregando.unidadesPorBulto})</span>
+                  <InputNumber autoFocus size="large" min={0} precision={0} inputMode="numeric" placeholder="0" style={{ width: 150 }}
+                    value={cantBultos} onChange={setCantBultos} onPressEnter={confirmarAgregar} />
+                </Flex>
+                <Flex vertical gap={4}>
+                  <span>Unidades sueltas</span>
+                  <InputNumber size="large" min={0} precision={0} inputMode="numeric" placeholder="0" style={{ width: 150 }}
+                    value={cantUnidades} onChange={setCantUnidades} onPressEnter={confirmarAgregar} />
+                </Flex>
+              </Flex>
+              <Flex justify="space-between">
+                <Typography.Text type={maximoAgregando != null && cantidadAgregando > maximoAgregando ? 'danger' : 'secondary'}>
+                  {cantidadAgregando} u. × {formatearPesos(agregando.precioUnitario)}
+                </Typography.Text>
+                <Typography.Text strong>{formatearPesos(cantidadAgregando * agregando.precioUnitario)}</Typography.Text>
+              </Flex>
+              {agregando.itemListaId != null && cantidadAgregando > 0 && (
+                <NotaBulto b={aBultos({
+                  ...(bultosConEstePedido.get(agregando.itemListaId) ?? {
+                    itemListaId: agregando.itemListaId, productoId: 0, nombre: agregando.descripcion,
+                    presentacion: agregando.presentacion, proveedorNombre: agregando.proveedorNombre,
+                    unidadesPorBulto: agregando.unidadesPorBulto, unidadesPedidas: 0, bultosCompletos: 0,
+                    unidadesSueltas: 0, faltanParaCerrar: 0, cantidadPedidos: 0, pedidosCerrados: false,
+                  }),
+                  unidadesPedidas: (bultosConEstePedido.get(agregando.itemListaId)?.unidadesPedidas ?? 0) + cantidadAgregando,
+                })} />
+              )}
+            </Flex>
+          )}
+        </Modal>
 
         {/* En el celular el total y el botón quedan fijos abajo, siempre a mano. */}
         {editable && esCelular && (
