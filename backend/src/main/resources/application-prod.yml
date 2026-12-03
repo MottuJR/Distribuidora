@@ -15,6 +15,10 @@ spring:
   flyway:
     connect-retries: 10
     connect-retries-interval: 5s
+    # Supabase ya trae cosas propias en el esquema "public" (por ejemplo, la función del RLS automático):
+    # Flyway arranca igual desde cero. La versión 0 hace que corran todas las migraciones, V1 incluida.
+    baseline-on-migrate: true
+    baseline-version: 0
 
 app:
   jwt:
