@@ -21,8 +21,10 @@ import java.util.List;
 public class StockController {
 
     private final StockService stockService;
+    private final com.distribuidora.clientes.MargenClienteService margenClienteService;
 
-    public StockController(StockService stockService) {
+    public StockController(StockService stockService, com.distribuidora.clientes.MargenClienteService margenClienteService) {
+        this.margenClienteService = margenClienteService;
         this.stockService = stockService;
     }
 
@@ -35,10 +37,11 @@ public class StockController {
     /** Lo que se puede vender del depósito al tomar un pedido (el vendedor no ve costos). */
     @GetMapping("/disponible")
     @PreAuthorize("hasAnyRole('DUENO', 'DEPOSITO', 'VENDEDOR')")
-    public List<StockResponse> disponibles(Authentication auth) {
+    public List<StockResponse> disponibles(@org.springframework.web.bind.annotation.RequestParam(required = false) Long clienteId,
+                                           Authentication auth) {
         boolean veCostos = auth.getAuthorities().stream()
                 .anyMatch(a -> a.getAuthority().equals("ROLE_DUENO"));
-        return stockService.disponibles(veCostos);
+        return stockService.disponibles(veCostos, margenClienteService.porProveedor(clienteId));
     }
 
     @GetMapping("/{productoId}/movimientos")

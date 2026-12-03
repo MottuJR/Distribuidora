@@ -1,21 +1,24 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Button, Card, Checkbox, Drawer, Flex, Form, Input, Modal, Space, Statistic, Switch, Table, Tabs, Tag, Tooltip, Typography,
+  Button, Card, Checkbox, Divider, Drawer, Flex, Form, Input, InputNumber, Modal, Select, Space, Statistic, Switch, Table, Tabs, Tag, Tooltip, Typography,
   message,
 } from 'antd';
-import { DollarOutlined, EditOutlined, PlusOutlined, ProfileOutlined, SearchOutlined } from '@ant-design/icons';
+import { DeleteOutlined, DollarOutlined, EditOutlined, PlusOutlined, ProfileOutlined, SearchOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { useNavigate } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
 import { CobroModal } from '../components/CobroModal';
 import { ItemMovil } from '../components/ItemMovil';
 import { useEsCelular } from '../hooks/useEsCelular';
-import { actualizarCliente, crearCliente, listarClientes, type ClientePayload } from '../api/clientes';
+import {
+  actualizarCliente, crearCliente, guardarMargenesDeCliente, listarClientes, margenesDeCliente, type ClientePayload,
+} from '../api/clientes';
+import { listarProveedores } from '../api/proveedores';
 import { buscarPedidos } from '../api/pedidos';
 import { cuentaCorriente, saldosClientes } from '../api/cobros';
 import { mensajeDeError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { ESTADOS_PEDIDO, type Cliente, type CuentaCorriente, type MovimientoCuenta, type EstadoPedido, type Pedido } from '../types';
+import { ESTADOS_PEDIDO, type Proveedor, type Cliente, type CuentaCorriente, type MovimientoCuenta, type EstadoPedido, type Pedido } from '../types';
 import { formatearFecha, formatearPesos, normalizar } from '../utils/formato';
 
 /** En un cobro, quién cobró; en un pedido, quién lo vendió. */
@@ -53,6 +56,13 @@ export function ClientesPage() {
   const [modalAbierto, setModalAbierto] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [form] = Form.useForm<ClientePayload>();
+  // Márgenes especiales por proveedor (solo el dueño): ej. EMACOR 2% en Mariano Max.
+  const esDueno = hasRole('DUENO');
+  const [proveedores, setProveedores] = useState<Proveedor[]>([]);
+  const [margenes, setMargenes] = useState<{ proveedorId?: number; margenPorcentaje: number | null }[]>([]);
+  useEffect(() => {
+    if (esDueno) listarProveedores().then(setProveedores).catch(() => undefined);
+  }, [esDueno]);
 
   // Ficha del cliente: cuenta corriente + pedidos.
   const [ficha, setFicha] = useState<Cliente | null>(null);
@@ -99,15 +109,29 @@ export function ClientesPage() {
     setEditando(cliente);
     form.resetFields();
     form.setFieldsValue(cliente ?? { activo: true });
+    setMargenes([]);
+    if (esDueno && cliente) {
+      margenesDeCliente(cliente.id).then(setMargenes).catch(() => undefined);
+    }
     setModalAbierto(true);
   }
 
   async function guardar() {
     const values = await form.validateFields();
+    const incompletos = margenes.some((m) => !m.proveedorId || m.margenPorcentaje == null);
+    if (esDueno && incompletos) {
+      message.warning('Completá el proveedor y el margen de cada margen especial (o sacalo)');
+      return;
+    }
     setGuardando(true);
     try {
-      if (editando) await actualizarCliente(editando.id, values);
-      else await crearCliente(values);
+      const guardado = editando ? await actualizarCliente(editando.id, values) : await crearCliente(values);
+      if (esDueno) {
+        await guardarMargenesDeCliente(guardado.id, margenes.map((m) => ({
+          proveedorId: m.proveedorId!, margenPorcentaje: m.margenPorcentaje!,
+        })));
+      }
+      if (ficha?.id === guardado.id) setFicha(guardado);
       message.success('Cliente guardado');
       setModalAbierto(false);
       cargar();
@@ -179,7 +203,12 @@ export function ClientesPage() {
 
       <Drawer size={esCelular ? '100%' : 760} open={ficha != null} onClose={() => setFicha(null)} title={ficha?.nombre}
         extra={puedeEditar && (
-          <Button type="primary" icon={<DollarOutlined />} onClick={() => setCobrando(true)}>{esCelular ? 'Cobrar' : 'Registrar cobro'}</Button>
+          <Space>
+            <Button icon={<EditOutlined />} aria-label="Editar cliente" onClick={() => ficha && abrir(ficha)}>
+              {esCelular ? null : 'Editar'}
+            </Button>
+            <Button type="primary" icon={<DollarOutlined />} onClick={() => setCobrando(true)}>{esCelular ? 'Cobrar' : 'Registrar cobro'}</Button>
+          </Space>
         )}>
         {cuenta && (
           <Flex gap={esCelular ? 16 : 40} wrap style={{ marginBottom: 16 }}>
@@ -281,6 +310,42 @@ export function ClientesPage() {
             <Form.Item name="activo" label="Activo" valuePropName="checked"><Switch /></Form.Item>
           )}
         </Form>
+        {esDueno && (
+          <>
+            <Divider style={{ margin: '12px 0' }} />
+            <Typography.Text strong>Margen especial por proveedor</Typography.Text>
+            <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 8 }}>
+              A este cliente, todo lo de ese proveedor se le vende al costo más este margen, en lugar del margen del
+              producto, la categoría o el general. Sin ninguno, paga los precios normales.
+            </Typography.Paragraph>
+            {margenes.map((m, i) => (
+              <Flex key={i} gap={8} align="center" style={{ marginBottom: 8 }}>
+                <Select
+                  placeholder="Proveedor"
+                  style={{ flex: 1 }}
+                  value={m.proveedorId}
+                  options={proveedores
+                    .filter((p) => p.id === m.proveedorId || !margenes.some((o) => o.proveedorId === p.id))
+                    .map((p) => ({ value: p.id, label: p.nombre }))}
+                  onChange={(v) => setMargenes(margenes.map((o, j) => (j === i ? { ...o, proveedorId: v } : o)))}
+                />
+                <InputNumber
+                  min={0} max={1000} precision={2} suffix="%" style={{ width: 110 }} placeholder="Margen"
+                  value={m.margenPorcentaje}
+                  onChange={(v) => setMargenes(margenes.map((o, j) => (j === i ? { ...o, margenPorcentaje: v } : o)))}
+                />
+                <Button type="text" danger icon={<DeleteOutlined />} aria-label="Sacar margen especial"
+                  onClick={() => setMargenes(margenes.filter((_, j) => j !== i))} />
+              </Flex>
+            ))}
+            {margenes.length < proveedores.length && (
+              <Button size="small" icon={<PlusOutlined />}
+                onClick={() => setMargenes([...margenes, { margenPorcentaje: null }])}>
+                Agregar margen especial
+              </Button>
+            )}
+          </>
+        )}
       </Modal>
     </AppLayout>
   );

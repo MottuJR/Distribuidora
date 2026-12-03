@@ -31,8 +31,10 @@ import java.util.List;
 public class ListaController {
 
     private final ListaService listaService;
+    private final com.distribuidora.clientes.MargenClienteService margenClienteService;
 
-    public ListaController(ListaService listaService) {
+    public ListaController(ListaService listaService, com.distribuidora.clientes.MargenClienteService margenClienteService) {
+        this.margenClienteService = margenClienteService;
         this.listaService = listaService;
     }
 
@@ -82,10 +84,11 @@ public class ListaController {
 
     @GetMapping("/semana")
     @PreAuthorize("hasAnyRole('DUENO', 'DEPOSITO', 'VENDEDOR')")
-    public List<ItemListaResponse> catalogoDeLaSemana(Authentication auth) {
+    public List<ItemListaResponse> catalogoDeLaSemana(@RequestParam(required = false) Long clienteId, Authentication auth) {
         boolean veCostos = auth.getAuthorities().stream()
                 .anyMatch(a -> a.getAuthority().equals("ROLE_DUENO"));
-        return listaService.catalogoDeLaSemana(veCostos);
+        // Con cliente: los precios con sus márgenes especiales por proveedor.
+        return listaService.catalogoDeLaSemana(veCostos, margenClienteService.porProveedor(clienteId));
     }
 
     @GetMapping("/productos/{id}/historial-costos")

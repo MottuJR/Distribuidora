@@ -57,7 +57,8 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 
 ### 3.3 Precios de venta
 - Precio de venta = costo por unidad × (1 + margen %), **con centavos** (sin redondear a $10 o $50). El precio del bulto es el precio unitario por las unidades del bulto.
-- Margen con prioridad: **por producto** > **por categoría** > **general** (pantalla Configuración, solo el dueño). Los cambios de margen quedan auditados.
+- Margen con prioridad: **especial del cliente para ese proveedor** > **por producto** > **por categoría** > **general** (pantalla Configuración, solo el dueño). Los cambios de margen quedan auditados.
+- Margen especial por cliente y proveedor (pedido del dueño 2026-12-03: EMACOR paga 2% en Mariano Max y otro % en Baggio): tabla `margenes_cliente`, se edita en la ficha del cliente (solo el dueño). Se aplica a los productos de la lista y a los del depósito cuando se le toma un pedido a ese cliente; las líneas ya guardadas conservan su precio.
 - El vendedor ve solo precios de venta: el backend no le manda costos ni márgenes.
 - El precio queda congelado en cada línea del pedido al momento de tomarlo.
 

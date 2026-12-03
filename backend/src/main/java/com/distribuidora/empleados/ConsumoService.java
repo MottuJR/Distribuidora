@@ -52,7 +52,7 @@ public class ConsumoService implements DescuentoConsumos {
         if (fecha.isAfter(LocalDate.now().plusDays(1))) {
             throw new ValidacionNegocioException("La fecha no puede ser futura");
         }
-        StockService.PrecioStock enDeposito = stockService.precioDeVenta(request.productoId());
+        StockService.PrecioStock enDeposito = stockService.precioDeVenta(request.productoId(), java.util.Map.of());
         ConsumoEmpleado consumo = consumoRepository.save(new ConsumoEmpleado(empleado, enDeposito.producto(), fecha,
                 request.cantidad(), enDeposito.costoUnitario(), empleado.getMargenConsumo(), usuario(emailUsuario)));
         stockService.moverPorConsumo(request.productoId(), -request.cantidad(), consumo.getId(),

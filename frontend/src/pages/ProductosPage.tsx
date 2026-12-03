@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Badge, Button, Card, Checkbox, Flex, Form, Input, InputNumber, Modal, Segmented, Select, Space, Switch, Table, Tag,
+  Badge, Button, Card, Checkbox, Flex, Form, Input, InputNumber, Modal, Radio, Segmented, Select, Space, Switch, Table, Tag,
   Tooltip, Typography, message,
 } from 'antd';
 import { CheckOutlined, EditOutlined, SearchOutlined, SwapOutlined } from '@ant-design/icons';
@@ -43,7 +43,7 @@ export function ProductosPage() {
   const [editando, setEditando] = useState<Producto | null>(null);
   const [historial, setHistorial] = useState<HistorialCosto[]>([]);
   const [guardando, setGuardando] = useState(false);
-  const [form] = Form.useForm<ActualizarProductoPayload>();
+  const [form] = Form.useForm<ActualizarProductoPayload & { tipoMargen: 'heredado' | 'propio' }>();
 
   const cargar = useCallback(() => {
     setCargando(true);
@@ -93,6 +93,7 @@ export function ProductosPage() {
       unidadesPorBulto: p.unidadesPorBulto,
       categoriaId: p.categoriaId,
       margenPorcentaje: p.margenPorcentaje,
+      tipoMargen: p.margenPorcentaje != null ? 'propio' : 'heredado',
       revisado: true, // abrir para editar suele ser "lo chequeé"
     });
     historialCostos(p.id).then(setHistorial).catch(() => undefined);
@@ -100,14 +101,15 @@ export function ProductosPage() {
 
   async function guardar() {
     if (!editando) return;
-    const values = await form.validateFields();
+    const { tipoMargen, ...values } = await form.validateFields();
     setGuardando(true);
     try {
       await actualizarProducto(editando.id, {
         ...values,
         presentacion: values.presentacion || null,
         categoriaId: values.categoriaId ?? null,
-        margenPorcentaje: values.margenPorcentaje ?? null,
+        // "Usar el de la categoría": se borra el margen propio y vuelve a heredar.
+        margenPorcentaje: tipoMargen === 'propio' ? values.margenPorcentaje ?? null : null,
       });
       message.success('Producto guardado');
       setEditando(null);
@@ -260,10 +262,21 @@ export function ProductosPage() {
             <Form.Item name="categoriaId" label="Categoría">
               <Select allowClear style={{ width: 240 }} options={opcionesCategorias} />
             </Form.Item>
-            <Form.Item name="margenPorcentaje" label="Margen propio (%)" extra="Vacío: usa el de la categoría">
-              <InputNumber min={0} />
-            </Form.Item>
           </Space>
+          <Form.Item name="tipoMargen" label="Margen">
+            <Radio.Group options={[
+              { value: 'heredado', label: 'El de la categoría (o el general)' },
+              { value: 'propio', label: 'Propio de este producto' },
+            ]} />
+          </Form.Item>
+          <Form.Item noStyle shouldUpdate={(a, b) => a.tipoMargen !== b.tipoMargen}>
+            {({ getFieldValue }) => getFieldValue('tipoMargen') === 'propio' && (
+              <Form.Item name="margenPorcentaje" label="Margen propio (%)"
+                rules={[{ required: true, message: 'Ingresá el margen' }]}>
+                <InputNumber min={0} suffix="%" />
+              </Form.Item>
+            )}
+          </Form.Item>
           <Form.Item name="revisado" label="Revisado" valuePropName="checked">
             <Switch />
           </Form.Item>

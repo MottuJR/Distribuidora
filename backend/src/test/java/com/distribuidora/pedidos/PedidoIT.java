@@ -104,6 +104,41 @@ class PedidoIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void elMargenEspecialDelClienteParaUnProveedorPisaAlNormal() throws Exception {
+        // EMACOR: 2% en este proveedor, aunque el producto tenga margen propio.
+        mockMvc.perform(put("/api/clientes/" + clienteId + "/margenes").header("Authorization", admin)
+                        .contentType("application/json")
+                        .content("[{\"proveedorId\":%d,\"margenPorcentaje\":2}]".formatted(proveedorId)))
+                .andExpect(status().isOk());
+        JsonNode margenes = json(mockMvc.perform(get("/api/clientes/" + clienteId + "/margenes").header("Authorization", admin)));
+        assertThat(margenes).hasSize(1);
+        assertThat(margenes.get(0).get("proveedorNombre").asText()).isEqualTo("Prov " + sufijo);
+
+        JsonNode yerbaCliente = null;
+        for (JsonNode i : json(mockMvc.perform(get("/api/semana?clienteId=" + clienteId).header("Authorization", admin)))) {
+            if (i.get("itemId").asLong() == yerbaItem) yerbaCliente = i;
+        }
+        assertThat(yerbaCliente.get("precioUnitario").decimalValue()).isEqualByComparingTo("1020");
+        assertThat(yerbaCliente.get("origenMargen").asText()).isEqualTo("CLIENTE");
+
+        JsonNode suyo = crear(admin, "{\"itemListaId\":%d,\"bultos\":1,\"unidades\":0}".formatted(yerbaItem));
+        assertThat(suyo.get("total").decimalValue()).isEqualByComparingTo("10200"); // 10 × 1000 × 1,02
+
+        // Otro cliente sigue con el margen normal (0 en los tests).
+        long otro = json(mockMvc.perform(post("/api/clientes").header("Authorization", admin)
+                .contentType("application/json").content("{\"nombre\":\"Otro " + sufijo + "\"}"))).get("id").asLong();
+        JsonNode delOtro = json(mockMvc.perform(post("/api/pedidos").header("Authorization", admin).contentType("application/json")
+                .content(body(otro, "{\"itemListaId\":%d,\"bultos\":1,\"unidades\":0}".formatted(yerbaItem))))
+                .andExpect(status().isCreated()));
+        assertThat(delOtro.get("total").decimalValue()).isEqualByComparingTo("10000");
+
+        // Sin márgenes especiales vuelve al normal.
+        mockMvc.perform(put("/api/clientes/" + clienteId + "/margenes").header("Authorization", admin)
+                .contentType("application/json").content("[]")).andExpect(status().isOk());
+        assertThat(json(mockMvc.perform(get("/api/clientes/" + clienteId + "/margenes").header("Authorization", admin)))).isEmpty();
+    }
+
+    @Test
     void elConsolidadoDeLaSemanaSumaLosPedidosYMuestraElBultoAbierto() throws Exception {
         // aceite: bulto de 12. Un cliente pide 6, otro 7 → 13 u. = 1 bulto + 1 suelta, faltan 11.
         crear(admin, "{\"itemListaId\":%d,\"bultos\":0,\"unidades\":6}".formatted(aceiteItem));

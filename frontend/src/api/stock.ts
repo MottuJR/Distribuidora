@@ -6,8 +6,8 @@ export async function listarStock(): Promise<ItemStock[]> {
 }
 
 /** Lo que se puede vender del depósito al tomar un pedido. */
-export async function stockDisponible(): Promise<ItemStock[]> {
-  return (await apiClient.get<ItemStock[]>('/api/stock/disponible')).data;
+export async function stockDisponible(clienteId?: number): Promise<ItemStock[]> {
+  return (await apiClient.get<ItemStock[]>('/api/stock/disponible', { params: { clienteId } })).data;
 }
 
 export async function movimientosDeStock(productoId: number): Promise<MovimientoStock[]> {

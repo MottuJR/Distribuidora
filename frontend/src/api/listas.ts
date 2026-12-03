@@ -28,8 +28,9 @@ export async function retirarLista(id: number): Promise<ListaProveedor> {
   return (await apiClient.post<ListaProveedor>(`/api/listas/${id}/retirar`)).data;
 }
 
-export async function catalogoDeLaSemana(): Promise<ItemLista[]> {
-  return (await apiClient.get<ItemLista[]>('/api/semana')).data;
+/** Con cliente: los precios con sus márgenes especiales por proveedor. */
+export async function catalogoDeLaSemana(clienteId?: number): Promise<ItemLista[]> {
+  return (await apiClient.get<ItemLista[]>('/api/semana', { params: { clienteId } })).data;
 }
 
 export interface FormatoItem {

@@ -2,6 +2,7 @@ package com.distribuidora.clientes;
 
 import com.distribuidora.clientes.dto.ClienteRequest;
 import com.distribuidora.clientes.dto.ClienteResponse;
+import com.distribuidora.clientes.dto.MargenClienteDto;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -24,9 +25,25 @@ import java.util.List;
 public class ClienteController {
 
     private final ClienteService clienteService;
+    private final MargenClienteService margenClienteService;
 
-    public ClienteController(ClienteService clienteService) {
+    public ClienteController(ClienteService clienteService, MargenClienteService margenClienteService) {
         this.clienteService = clienteService;
+        this.margenClienteService = margenClienteService;
+    }
+
+    /** Márgenes especiales por proveedor: solo el dueño (son márgenes). */
+    @GetMapping("/{id}/margenes")
+    @PreAuthorize("hasRole('DUENO')")
+    public List<MargenClienteDto> margenes(@PathVariable Long id) {
+        return margenClienteService.listar(id);
+    }
+
+    @PutMapping("/{id}/margenes")
+    @PreAuthorize("hasRole('DUENO')")
+    public List<MargenClienteDto> guardarMargenes(@PathVariable Long id, @RequestBody List<@Valid MargenClienteDto> margenes,
+                                                  Principal principal) {
+        return margenClienteService.reemplazar(id, margenes, principal.getName());
     }
 
     @GetMapping

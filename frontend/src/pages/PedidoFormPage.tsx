@@ -143,6 +143,30 @@ export function PedidoFormPage() {
       .finally(() => setCargando(false));
   }, [pedidoId]);
 
+  // Los precios dependen del cliente (márgenes especiales por proveedor, ej. EMACOR): al elegirlo se traen
+  // sus precios y las líneas todavía no guardadas toman el precio nuevo (las guardadas conservan el suyo).
+  useEffect(() => {
+    if (cargando || !clienteId) return;
+    let vigente = true;
+    Promise.all([catalogoDeLaSemana(clienteId), stockDisponible(clienteId)])
+      .then(([items, st]) => {
+        if (!vigente) return;
+        setSemana(items);
+        setDeposito(st);
+        const guardadas = new Set((pedido?.items ?? [])
+          .map((i) => (i.desdeStock ? claveStock(i.productoId) : claveLista(i.itemListaId!))));
+        setLineas((ls) => ls.map((l) => {
+          if (guardadas.has(l.clave)) return l;
+          const precio = l.itemListaId != null
+            ? items.find((i) => i.itemId === l.itemListaId)?.precioUnitario
+            : st.find((x) => x.productoId === l.productoStockId)?.precioUnitario;
+          return precio != null && precio !== l.precioUnitario ? { ...l, precioUnitario: precio } : l;
+        }));
+      })
+      .catch(() => undefined);
+    return () => { vigente = false; };
+  }, [cargando, clienteId, pedido]);
+
   useEffect(() => {
     if (!borradorListo) return;
     if (!clienteId && !observaciones && lineas.length === 0) {

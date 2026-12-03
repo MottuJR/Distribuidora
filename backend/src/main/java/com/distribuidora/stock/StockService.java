@@ -58,16 +58,20 @@ public class StockService {
     /** Todo el depósito (incluye los que quedaron en 0, para ver su historial). */
     @Transactional(readOnly = true)
     public List<StockResponse> listar(boolean incluirCostos) {
+        return listar(incluirCostos, Map.of());
+    }
+
+    private List<StockResponse> listar(boolean incluirCostos, Map<Long, BigDecimal> margenesCliente) {
         List<Stock> todos = stockRepository.findTodos();
         Map<Long, Oferta> enLista = listaService.ofertasVigentesDeProductos(todos.stream().map(Stock::getProductoId).toList());
         BigDecimal margenGeneral = configuracionService.margenGeneral();
-        return todos.stream().map(s -> response(s, enLista.get(s.getProductoId()), margenGeneral, incluirCostos)).toList();
+        return todos.stream().map(s -> response(s, enLista.get(s.getProductoId()), margenGeneral, incluirCostos, margenesCliente)).toList();
     }
 
     /** Para tomar pedidos: lo que se puede vender del depósito ahora. */
     @Transactional(readOnly = true)
-    public List<StockResponse> disponibles(boolean incluirCostos) {
-        return listar(incluirCostos).stream().filter(s -> s.cantidad() > 0).toList();
+    public List<StockResponse> disponibles(boolean incluirCostos, Map<Long, BigDecimal> margenesCliente) {
+        return listar(incluirCostos, margenesCliente).stream().filter(s -> s.cantidad() > 0).toList();
     }
 
     @Transactional(readOnly = true)
@@ -81,11 +85,11 @@ public class StockService {
 
     /** Precio y costo con que se vende hoy una unidad del depósito (para congelarlos en el pedido). */
     @Transactional(readOnly = true)
-    public PrecioStock precioDeVenta(Long productoId) {
+    public PrecioStock precioDeVenta(Long productoId, Map<Long, BigDecimal> margenesCliente) {
         Stock stock = stockRepository.findById(productoId)
                 .orElseThrow(() -> new ValidacionNegocioException("Ese producto no está en el depósito"));
         Oferta oferta = listaService.ofertasVigentesDeProductos(List.of(productoId)).get(productoId);
-        PrecioVenta precio = precio(stock, oferta, configuracionService.margenGeneral());
+        PrecioVenta precio = precio(stock, oferta, configuracionService.margenGeneral(), margenesCliente);
         return new PrecioStock(stock.getProducto(), stock.getPresentacion(), stock.getUnidadesPorBulto(),
                 precio.precioUnitario(), stock.getCostoUnitario());
     }
@@ -173,7 +177,7 @@ public class StockService {
                 "Ajuste de " + stock.getProducto().getNombre() + ": " + (request.cantidad() > 0 ? "+" : "")
                         + request.cantidad() + " u. (" + request.motivo().trim() + ")");
         Oferta oferta = listaService.ofertasVigentesDeProductos(List.of(productoId)).get(productoId);
-        return response(stock, oferta, configuracionService.margenGeneral(), incluirCostos);
+        return response(stock, oferta, configuracionService.margenGeneral(), incluirCostos, Map.of());
     }
 
     private void mover(Stock stock, int delta, TipoMovimientoStock tipo, Long compraId, Long pedidoId, String motivo,
@@ -184,9 +188,10 @@ public class StockService {
                 pedidoId, motivo, usuario(emailUsuario)));
     }
 
-    private StockResponse response(Stock s, Oferta oferta, BigDecimal margenGeneral, boolean incluirCostos) {
+    private StockResponse response(Stock s, Oferta oferta, BigDecimal margenGeneral, boolean incluirCostos,
+                                   Map<Long, BigDecimal> margenesCliente) {
         Producto p = s.getProducto();
-        PrecioVenta precio = precio(s, oferta, margenGeneral);
+        PrecioVenta precio = precio(s, oferta, margenGeneral, margenesCliente);
         BigDecimal valor = s.getCostoUnitario().multiply(BigDecimal.valueOf(s.getCantidad())).setScale(2, RoundingMode.HALF_UP);
         return new StockResponse(p.getId(), p.getCodigoBarras(), p.getNombre(), s.getPresentacion(),
                 p.getProveedor().getNombre(), s.getUnidadesPorBulto(), s.getCantidad(),
@@ -195,11 +200,12 @@ public class StockService {
     }
 
     /** Si viene en la lista de la semana, ese precio; si no, el costo con que entró más el margen actual. */
-    private PrecioVenta precio(Stock s, Oferta oferta, BigDecimal margenGeneral) {
+    private PrecioVenta precio(Stock s, Oferta oferta, BigDecimal margenGeneral, Map<Long, BigDecimal> margenesCliente) {
         if (oferta != null) {
-            return precioService.calcular(s.getProducto(), oferta.item().getCostoUnitario(), s.getUnidadesPorBulto(), margenGeneral);
+            return precioService.calcular(s.getProducto(), oferta.item().getCostoUnitario(), s.getUnidadesPorBulto(), margenGeneral,
+                    margenesCliente);
         }
-        return precioService.calcular(s.getProducto(), s.getCostoUnitario(), s.getUnidadesPorBulto(), margenGeneral);
+        return precioService.calcular(s.getProducto(), s.getCostoUnitario(), s.getUnidadesPorBulto(), margenGeneral, margenesCliente);
     }
 
     private Usuario usuario(String email) {

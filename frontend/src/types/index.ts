@@ -49,9 +49,10 @@ export interface Categoria {
 
 export type EstadoRevision = 'A_REVISAR' | 'REVISADO';
 
-export type OrigenMargen = 'PRODUCTO' | 'CATEGORIA' | 'GENERAL';
+export type OrigenMargen = 'CLIENTE' | 'PRODUCTO' | 'CATEGORIA' | 'GENERAL';
 
 export const ETIQUETA_ORIGEN_MARGEN: Record<OrigenMargen, string> = {
+  CLIENTE: 'del cliente',
   PRODUCTO: 'propio',
   CATEGORIA: 'categoría',
   GENERAL: 'general',

@@ -45,10 +45,13 @@ public class PedidoService {
     private final AuditoriaService auditoriaService;
     private final StockService stockService;
     private final FaltantePedidoRepository faltanteRepository;
+    private final com.distribuidora.clientes.MargenClienteService margenClienteService;
 
     public PedidoService(PedidoRepository pedidoRepository, ClienteService clienteService, ListaService listaService,
                          UsuarioRepository usuarioRepository, AuditoriaService auditoriaService,
-                         StockService stockService, FaltantePedidoRepository faltanteRepository) {
+                         StockService stockService, FaltantePedidoRepository faltanteRepository,
+                         com.distribuidora.clientes.MargenClienteService margenClienteService) {
+        this.margenClienteService = margenClienteService;
         this.faltanteRepository = faltanteRepository;
         this.pedidoRepository = pedidoRepository;
         this.clienteService = clienteService;
@@ -305,7 +308,9 @@ public class PedidoService {
         }
         Map<String, ItemPedido> existentes = pedido.getItems().stream()
                 .collect(Collectors.toMap(ItemPedido::clave, Function.identity()));
-        Map<Long, Oferta> ofertas = listaService.ofertas(ids);
+        // Las líneas nuevas toman el precio con los márgenes especiales del cliente (si tiene).
+        Map<Long, java.math.BigDecimal> margenesCliente = margenClienteService.porProveedor(pedido.getCliente().getId());
+        Map<Long, Oferta> ofertas = listaService.ofertas(ids, margenesCliente);
         Map<Long, Integer> stock = new HashMap<>();
 
         pedido.getItems().removeIf(i -> {
@@ -318,7 +323,7 @@ public class PedidoService {
             int anterior = linea != null ? linea.getCantidadTotal() : 0;
             if (r.productoStockId() != null) {
                 if (linea == null) {
-                    StockService.PrecioStock p = stockService.precioDeVenta(r.productoStockId());
+                    StockService.PrecioStock p = stockService.precioDeVenta(r.productoStockId(), margenesCliente);
                     linea = new ItemPedido(pedido, p.producto(), p.presentacion(), p.unidadesPorBulto(), p.precioUnitario(),
                             p.costoUnitario());
                     pedido.getItems().add(linea);

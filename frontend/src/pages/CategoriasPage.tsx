@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Card, Form, Input, InputNumber, Modal, Switch, Table, Tag, message } from 'antd';
+import { Button, Card, Form, Input, InputNumber, Modal, Radio, Switch, Table, Tag, message } from 'antd';
 import { EditOutlined, PlusOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { AppLayout } from '../layout/AppLayout';
@@ -13,7 +13,7 @@ export function CategoriasPage() {
   const [editando, setEditando] = useState<Categoria | null>(null);
   const [modalAbierto, setModalAbierto] = useState(false);
   const [guardando, setGuardando] = useState(false);
-  const [form] = Form.useForm<CategoriaPayload>();
+  const [form] = Form.useForm<CategoriaPayload & { tipoMargen: 'general' | 'propio' }>();
 
   const cargar = useCallback(() => {
     listarCategorias()
@@ -27,15 +27,19 @@ export function CategoriasPage() {
   function abrir(categoria: Categoria | null) {
     setEditando(categoria);
     form.resetFields();
-    form.setFieldsValue(categoria ?? { activo: true, margenPorcentaje: null });
+    form.setFieldsValue({
+      ...(categoria ?? { activo: true, margenPorcentaje: null }),
+      tipoMargen: categoria?.margenPorcentaje != null ? 'propio' : 'general',
+    });
     setModalAbierto(true);
   }
 
   async function guardar() {
-    const values = await form.validateFields();
+    const { tipoMargen, ...values } = await form.validateFields();
     setGuardando(true);
     try {
-      const payload = { ...values, margenPorcentaje: values.margenPorcentaje ?? null };
+      // "Usar el general": se borra el margen de la categoría.
+      const payload = { ...values, margenPorcentaje: tipoMargen === 'propio' ? values.margenPorcentaje ?? null : null };
       if (editando) {
         await actualizarCategoria(editando.id, payload);
       } else {
@@ -90,12 +94,19 @@ export function CategoriasPage() {
           <Form.Item name="nombre" label="Nombre" rules={[{ required: true, message: 'Ingresá el nombre' }]}>
             <Input />
           </Form.Item>
-          <Form.Item
-            name="margenPorcentaje"
-            label="Margen de la categoría (%)"
-            extra="Vacío: usa el margen general. Un producto con margen propio lo pisa."
-          >
-            <InputNumber min={0} step={1} style={{ width: '100%' }} />
+          <Form.Item name="tipoMargen" label="Margen" extra="Un producto con margen propio lo pisa.">
+            <Radio.Group options={[
+              { value: 'general', label: 'El margen general' },
+              { value: 'propio', label: 'Propio de esta categoría' },
+            ]} />
+          </Form.Item>
+          <Form.Item noStyle shouldUpdate={(a, b) => a.tipoMargen !== b.tipoMargen}>
+            {({ getFieldValue }) => getFieldValue('tipoMargen') === 'propio' && (
+              <Form.Item name="margenPorcentaje" label="Margen de la categoría (%)"
+                rules={[{ required: true, message: 'Ingresá el margen' }]}>
+                <InputNumber min={0} step={1} suffix="%" style={{ width: '100%' }} />
+              </Form.Item>
+            )}
           </Form.Item>
           {editando && (
             <Form.Item name="activo" label="Activa" valuePropName="checked">

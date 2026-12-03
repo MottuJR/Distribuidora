@@ -18,3 +18,18 @@ export async function crearCliente(payload: ClientePayload): Promise<Cliente> {
 export async function actualizarCliente(id: number, payload: ClientePayload): Promise<Cliente> {
   return (await apiClient.put<Cliente>(`/api/clientes/${id}`, payload)).data;
 }
+
+/** Margen especial de un cliente para todo lo de un proveedor (pisa el del producto, la categoría y el general). */
+export interface MargenCliente {
+  proveedorId: number;
+  proveedorNombre?: string | null;
+  margenPorcentaje: number;
+}
+
+export async function margenesDeCliente(id: number): Promise<MargenCliente[]> {
+  return (await apiClient.get<MargenCliente[]>(`/api/clientes/${id}/margenes`)).data;
+}
+
+export async function guardarMargenesDeCliente(id: number, margenes: MargenCliente[]): Promise<MargenCliente[]> {
+  return (await apiClient.put<MargenCliente[]>(`/api/clientes/${id}/margenes`, margenes)).data;
+}

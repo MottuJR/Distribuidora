@@ -308,11 +308,17 @@ public class ListaService {
      */
     @Transactional(readOnly = true)
     public List<ItemListaResponse> catalogoDeLaSemana(boolean incluirCostos) {
+        return catalogoDeLaSemana(incluirCostos, Map.of());
+    }
+
+    /** margenesCliente: proveedorId → margen especial del cliente al que se le toma el pedido. */
+    @Transactional(readOnly = true)
+    public List<ItemListaResponse> catalogoDeLaSemana(boolean incluirCostos, Map<Long, BigDecimal> margenesCliente) {
         List<ItemLista> vigentes = itemRepository.findVigentes().stream().filter(i -> !i.isAConfirmar()).toList();
         Map<String, List<ItemLista>> porCodigo = vigentesPorCodigo(vigentes);
         BigDecimal margenGeneral = configuracionService.margenGeneral();
         return vigentes.stream()
-                .map(i -> response(i, i.getLista().getProveedor(), porCodigo, margenGeneral, incluirCostos))
+                .map(i -> response(i, i.getLista().getProveedor(), porCodigo, margenGeneral, incluirCostos, margenesCliente))
                 .sorted(Comparator.comparing(ItemListaResponse::nombre).thenComparing(ItemListaResponse::proveedorNombre))
                 .toList();
     }
@@ -323,11 +329,17 @@ public class ListaService {
      */
     @Transactional(readOnly = true)
     public Map<Long, Oferta> ofertas(java.util.Collection<Long> itemListaIds) {
+        return ofertas(itemListaIds, Map.of());
+    }
+
+    /** Igual, con los márgenes especiales del cliente del pedido (proveedorId → margen). */
+    @Transactional(readOnly = true)
+    public Map<Long, Oferta> ofertas(java.util.Collection<Long> itemListaIds, Map<Long, BigDecimal> margenesCliente) {
         BigDecimal margenGeneral = configuracionService.margenGeneral();
         Map<Long, Oferta> ofertas = new HashMap<>();
         for (ItemLista item : itemRepository.findConListaYProducto(itemListaIds)) {
             ofertas.put(item.getId(), new Oferta(item, precioService.calcular(item.getProducto(),
-                    item.getCostoUnitario(), item.getUnidadesPorBulto(), margenGeneral)));
+                    item.getCostoUnitario(), item.getUnidadesPorBulto(), margenGeneral, margenesCliente)));
         }
         return ofertas;
     }
@@ -377,11 +389,16 @@ public class ListaService {
 
     private ItemListaResponse response(ItemLista i, Proveedor proveedor, Map<String, List<ItemLista>> vigentesPorCodigo,
                                        BigDecimal margenGeneral, boolean incluirCostos) {
+        return response(i, proveedor, vigentesPorCodigo, margenGeneral, incluirCostos, Map.of());
+    }
+
+    private ItemListaResponse response(ItemLista i, Proveedor proveedor, Map<String, List<ItemLista>> vigentesPorCodigo,
+                                       BigDecimal margenGeneral, boolean incluirCostos, Map<Long, BigDecimal> margenesCliente) {
         Producto p = i.getProducto();
         List<ItemLista> mismos = vigentesPorCodigo.getOrDefault(p.getCodigoBarras(), List.of());
         BigDecimal mejor = mismos.stream().map(ItemLista::getCostoUnitario).min(BigDecimal::compareTo)
                 .orElse(i.getCostoUnitario());
-        PrecioVenta precio = precioService.calcular(p, i.getCostoUnitario(), i.getUnidadesPorBulto(), margenGeneral);
+        PrecioVenta precio = precioService.calcular(p, i.getCostoUnitario(), i.getUnidadesPorBulto(), margenGeneral, margenesCliente);
         BigDecimal costoBulto = i.getCostoUnitario().multiply(BigDecimal.valueOf(i.getUnidadesPorBulto()))
                 .setScale(2, java.math.RoundingMode.HALF_UP);
         return new ItemListaResponse(i.getId(), i.getLista().getId(), p.getId(), proveedor.getId(), proveedor.getNombre(),
