@@ -54,6 +54,15 @@ public class MovimientoStock {
     @Column(length = 300)
     private String motivo;
 
+    /** Solo en los ajustes a mano: qué fue (pérdida, faltante, sobrante...). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "tipo_ajuste", length = 20)
+    private TipoAjusteStock tipoAjuste;
+
+    /** Solo en los ajustes: costo por unidad de ese momento, para valuar pérdidas y sobrantes. */
+    @Column(name = "costo_unitario")
+    private java.math.BigDecimal costoUnitario;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "usuario_id")
     private Usuario usuario;
@@ -83,6 +92,13 @@ public class MovimientoStock {
     public Long getPedidoId() { return pedidoId; }
     public Long getConsumoId() { return consumoId; }
     public void setConsumoId(Long consumoId) { this.consumoId = consumoId; }
+    public TipoAjusteStock getTipoAjuste() { return tipoAjuste; }
+    public java.math.BigDecimal getCostoUnitario() { return costoUnitario; }
+
+    void datosDeAjuste(TipoAjusteStock tipoAjuste, java.math.BigDecimal costoUnitario) {
+        this.tipoAjuste = tipoAjuste;
+        this.costoUnitario = costoUnitario;
+    }
     public String getMotivo() { return motivo; }
     public Usuario getUsuario() { return usuario; }
 }

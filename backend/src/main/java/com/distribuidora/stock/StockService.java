@@ -79,7 +79,7 @@ public class StockService {
         return movimientoRepository.findDeProducto(productoId).stream()
                 .map(m -> new MovimientoStockResponse(m.getId(), m.getFecha(), m.getTipo(), m.getCantidad(), m.getSaldo(),
                         m.getCompraId(), m.getPedidoId(), m.getMotivo(),
-                        m.getUsuario() != null ? m.getUsuario().getNombre() : null))
+                        m.getUsuario() != null ? m.getUsuario().getNombre() : null, m.getTipoAjuste()))
                 .toList();
     }
 
@@ -157,6 +157,11 @@ public class StockService {
         if (request.cantidad() == 0) {
             throw new ValidacionNegocioException("La cantidad del ajuste no puede ser 0");
         }
+        if (!request.tipo().admite(request.cantidad())) {
+            throw new ValidacionNegocioException(request.cantidad() > 0
+                    ? "Una pérdida o un faltante es algo que sale del depósito"
+                    : "Un sobrante o mercadería que ya estaba es algo que entra al depósito");
+        }
         Stock stock = stockRepository.findParaMover(productoId).orElse(null);
         if (stock == null) {
             if (request.cantidad() < 0) {
@@ -172,19 +177,23 @@ public class StockService {
             throw new ValidacionNegocioException("No se pueden sacar " + (-request.cantidad()) + " u.: hay "
                     + stock.getCantidad());
         }
-        mover(stock, request.cantidad(), TipoMovimientoStock.AJUSTE, null, null, request.motivo().trim(), emailUsuario);
+        MovimientoStock movimiento = mover(stock, request.cantidad(), TipoMovimientoStock.AJUSTE, null, null,
+                request.motivo().trim(), emailUsuario);
+        movimiento.datosDeAjuste(request.tipo(), stock.getCostoUnitario());
+        movimientoRepository.save(movimiento);
         auditoriaService.registrar(emailUsuario, "Stock", productoId, AccionAuditoria.ACTUALIZAR,
                 "Ajuste de " + stock.getProducto().getNombre() + ": " + (request.cantidad() > 0 ? "+" : "")
-                        + request.cantidad() + " u. (" + request.motivo().trim() + ")");
+                        + request.cantidad() + " u., " + request.tipo().etiqueta()
+                        + " (" + request.motivo().trim() + ")");
         Oferta oferta = listaService.ofertasVigentesDeProductos(List.of(productoId)).get(productoId);
         return response(stock, oferta, configuracionService.margenGeneral(), incluirCostos, Map.of());
     }
 
-    private void mover(Stock stock, int delta, TipoMovimientoStock tipo, Long compraId, Long pedidoId, String motivo,
-                       String emailUsuario) {
+    private MovimientoStock mover(Stock stock, int delta, TipoMovimientoStock tipo, Long compraId, Long pedidoId, String motivo,
+                                  String emailUsuario) {
         stock.mover(delta);
         stockRepository.save(stock);
-        movimientoRepository.save(new MovimientoStock(stock.getProducto(), tipo, delta, stock.getCantidad(), compraId,
+        return movimientoRepository.save(new MovimientoStock(stock.getProducto(), tipo, delta, stock.getCantidad(), compraId,
                 pedidoId, motivo, usuario(emailUsuario)));
     }
 

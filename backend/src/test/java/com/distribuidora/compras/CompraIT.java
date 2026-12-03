@@ -191,7 +191,7 @@ class CompraIT extends AbstractIntegrationTest {
 
         // Ajuste a mano (rotura) y su historial.
         mockMvc.perform(post("/api/stock/" + productoA + "/ajuste").header("Authorization", admin).contentType("application/json")
-                .content("{\"cantidad\":-1,\"motivo\":\"Se rompió una\"}")).andExpect(status().isOk());
+                .content("{\"cantidad\":-1,\"tipo\":\"PERDIDA\",\"motivo\":\"Se rompió una\"}")).andExpect(status().isOk());
         JsonNode movimientos = json(mockMvc.perform(get("/api/stock/" + productoA + "/movimientos").header("Authorization", admin)));
         assertThat(movimientos.get(0).get("saldo").asInt()).isEqualTo(10);
         assertThat(movimientos).hasSize(5); // compra, pedido, edición, cancelación, ajuste

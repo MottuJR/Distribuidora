@@ -12,7 +12,7 @@ import { useAuth } from '../auth/AuthContext';
 import { ajustarStock, listarStock, movimientosDeStock } from '../api/stock';
 import { buscarProductos } from '../api/productos';
 import { mensajeDeError } from '../api/client';
-import type { ItemStock, MovimientoStock, Producto, TipoMovimientoStock } from '../types';
+import type { ItemStock, MovimientoStock, Producto, TipoAjusteStock, TipoMovimientoStock } from '../types';
 import { formatearFecha, formatearPesos, normalizar } from '../utils/formato';
 
 const TIPOS: Record<TipoMovimientoStock, { label: string; color: string }> = {
@@ -21,6 +21,17 @@ const TIPOS: Record<TipoMovimientoStock, { label: string; color: string }> = {
   AJUSTE: { label: 'Ajuste', color: 'orange' },
   CONSUMO: { label: 'Empleado', color: 'magenta' },
 };
+
+/** Qué puede ser un ajuste según si entra o sale, y si cuenta como pérdida en los reportes. */
+const TIPOS_AJUSTE: Record<TipoAjusteStock, { label: string; ayuda: string; cuenta: boolean }> = {
+  PERDIDA: { label: 'Pérdida', ayuda: 'Se rompió, se venció o se perdió', cuenta: true },
+  FALTANTE: { label: 'Faltante al contar', ayuda: 'Al contar hay menos de lo que dice el sistema', cuenta: true },
+  SOBRANTE: { label: 'Sobrante al contar', ayuda: 'Al contar hay más de lo que dice el sistema', cuenta: true },
+  STOCK_INICIAL: { label: 'Ya estaba en el depósito', ayuda: 'Mercadería que había antes de usar el sistema', cuenta: false },
+  ERROR_CARGA: { label: 'Error de carga', ayuda: 'Corrige algo que se anotó mal', cuenta: false },
+};
+const AJUSTES_QUE_SALEN: TipoAjusteStock[] = ['PERDIDA', 'FALTANTE', 'ERROR_CARGA'];
+const AJUSTES_QUE_ENTRAN: TipoAjusteStock[] = ['STOCK_INICIAL', 'SOBRANTE', 'ERROR_CARGA'];
 
 /** "14 u. (1 bulto + 2 u.)" */
 function enBultos(cantidad: number, porBulto: number) {
@@ -34,6 +45,7 @@ interface Ajuste {
   productoId: number;
   nombre: string;
   hay: number;
+  tipo?: TipoAjusteStock;
 }
 
 export function StockPage() {
@@ -46,7 +58,9 @@ export function StockPage() {
   const [sacando, setSacando] = useState<ItemStock | null>(null);
   // Costos y cargar productos a mano: solo el dueño (el depósito ve cantidades y precio de venta).
   const esDueno = useAuth().hasRole('DUENO');
-  const [form] = Form.useForm<{ sentido: 'ENTRA' | 'SALE'; cantidad: number; motivo: string }>();
+  const [form] = Form.useForm<{ sentido: 'ENTRA' | 'SALE'; tipo: TipoAjusteStock; cantidad: number; motivo: string }>();
+  const sentido = Form.useWatch('sentido', form);
+  const tipoElegido = Form.useWatch('tipo', form);
   const [guardando, setGuardando] = useState(false);
 
   const [nuevoAbierto, setNuevoAbierto] = useState(false);
@@ -80,7 +94,8 @@ export function StockPage() {
 
   function abrirAjuste(a: Ajuste) {
     setAjuste(a);
-    form.setFieldsValue({ sentido: a.hay > 0 ? 'SALE' : 'ENTRA', cantidad: undefined, motivo: '' });
+    const entra = a.tipo ? AJUSTES_QUE_ENTRAN.includes(a.tipo) : a.hay === 0;
+    form.setFieldsValue({ sentido: entra ? 'ENTRA' : 'SALE', tipo: a.tipo, cantidad: undefined, motivo: '' });
   }
 
   async function guardarAjuste() {
@@ -88,7 +103,7 @@ export function StockPage() {
     const v = await form.validateFields();
     setGuardando(true);
     try {
-      await ajustarStock(ajuste.productoId, v.sentido === 'SALE' ? -v.cantidad : v.cantidad, v.motivo);
+      await ajustarStock(ajuste.productoId, v.sentido === 'SALE' ? -v.cantidad : v.cantidad, v.tipo, v.motivo);
       message.success('Stock actualizado');
       setAjuste(null);
       cargar();
@@ -163,7 +178,12 @@ export function StockPage() {
 
   const columnasMovimientos: ColumnsType<MovimientoStock> = [
     { title: 'Fecha', dataIndex: 'fecha', render: formatearFecha },
-    { title: 'Tipo', dataIndex: 'tipo', render: (t: TipoMovimientoStock) => <Tag color={TIPOS[t].color}>{TIPOS[t].label}</Tag> },
+    { title: 'Tipo', dataIndex: 'tipo', render: (t: TipoMovimientoStock, m) => (
+      <>
+        <Tag color={TIPOS[t].color}>{TIPOS[t].label}</Tag>
+        {m.tipoAjuste && <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>{TIPOS_AJUSTE[m.tipoAjuste].label}</Typography.Text></div>}
+      </>
+    ) },
     {
       title: 'Cantidad',
       dataIndex: 'cantidad',
@@ -222,16 +242,27 @@ export function StockPage() {
         {ajuste && <Typography.Paragraph>Hay {ajuste.hay} u. en el depósito.</Typography.Paragraph>}
         <Form form={form} layout="vertical">
           <Form.Item name="sentido" label="Movimiento">
-            <Radio.Group optionType="button" buttonStyle="solid" options={[
+            <Radio.Group optionType="button" buttonStyle="solid" onChange={() => form.setFieldValue('tipo', undefined)} options={[
               { value: 'ENTRA', label: 'Entra al depósito' },
               { value: 'SALE', label: 'Sale del depósito' },
             ]} />
+          </Form.Item>
+          <Form.Item name="tipo" label="¿Qué fue?" rules={[{ required: true, message: 'Elegí qué fue el ajuste' }]}
+            extra={esDueno && tipoElegido && (TIPOS_AJUSTE[tipoElegido].cuenta
+              ? 'Se valúa al costo y cuenta en Reportes como "Pérdidas de mercadería"'
+                + (tipoElegido === 'SOBRANTE' ? ' (en negativo: descuenta pérdidas).' : '.')
+              : 'Solo corrige la cantidad: no cuenta como pérdida ni ganancia.')}>
+            <Radio.Group style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+              options={(sentido === 'ENTRA' ? AJUSTES_QUE_ENTRAN : AJUSTES_QUE_SALEN).map((t) => ({
+                value: t,
+                label: <span>{TIPOS_AJUSTE[t].label} <Typography.Text type="secondary" style={{ fontSize: 12 }}>· {TIPOS_AJUSTE[t].ayuda}</Typography.Text></span>,
+              }))} />
           </Form.Item>
           <Form.Item name="cantidad" label="Unidades" rules={[{ required: true, message: 'Indicá las unidades' }]}>
             <InputNumber min={1} precision={0} style={{ width: 160 }} />
           </Form.Item>
           <Form.Item name="motivo" label="Motivo" rules={[{ required: true, whitespace: true, message: 'Indicá el motivo' }]}>
-            <Input maxLength={300} placeholder="Ej: conteo del depósito, se rompió, consumo, ya estaba en el depósito" />
+            <Input maxLength={300} placeholder="Ej: se cayó una caja, conteo del lunes, ya estaba en el depósito" />
           </Form.Item>
         </Form>
       </Modal>
@@ -250,7 +281,7 @@ export function StockPage() {
             const p = productos.find((x) => x.id === id);
             if (!p) return;
             setNuevoAbierto(false);
-            abrirAjuste({ productoId: p.id, nombre: p.nombre, hay: stock.find((s) => s.productoId === id)?.cantidad ?? 0 });
+            abrirAjuste({ productoId: p.id, nombre: p.nombre, hay: stock.find((s) => s.productoId === id)?.cantidad ?? 0, tipo: 'STOCK_INICIAL' });
           }} />
       </Modal>
 

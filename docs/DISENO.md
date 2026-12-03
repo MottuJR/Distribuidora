@@ -92,7 +92,7 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 - Entra al **cerrar la recepción** de la compra: lo que llegó − lo pedido por los clientes − lo devuelto, al costo del remito. (Las compras confirmadas antes de la recepción ya lo habían mandado al confirmar y quedaron como RECIBIDA.)
 - Al tomar un pedido hay una sección **Stock del depósito**, aparte de la lista semanal (decisión del dueño: no ofrecer lo que no hay). Las líneas `desde_stock` no apuntan a la lista, no cuentan para la compra ni para los bultos abiertos, descuentan stock al guardar el pedido (con bloqueo de fila) y lo devuelven al bajar, quitar o cancelar.
 - Se pueden vender aunque no estén en la lista de la semana. Precio: el de la lista de la semana si el producto viene en ella (decisión del dueño); si no, el costo con que entró + margen actual. El costo de la línea es el del stock.
-- Ajustes a mano con motivo (conteo, rotura, consumo, mercadería previa).
+- Ajustes a mano con motivo y tipo (`movimientos_stock.tipo_ajuste`, V22): PERDIDA y FALTANTE solo salen, SOBRANTE y STOCK_INICIAL solo entran, ERROR_CARGA va para cualquier lado. Se guarda el costo unitario del momento (`costo_unitario`); la vista `gastos_efectivos` suma PERDIDA/FALTANTE/SOBRANTE como categoría "Pérdidas de mercadería" (−cantidad × costo, el sobrante resta), así entran en gastos, neto y serie de Reportes. STOCK_INICIAL y ERROR_CARGA no tocan la plata. Los ajustes anteriores a V22 quedaron como STOCK_INICIAL (entradas) o ERROR_CARGA (salidas), sin efecto contable.
 
 ### 3.7 Clientes y cuenta corriente
 - Datos básicos, **ninguno obligatorio** salvo el nombre: nombre/comercio, teléfono, dirección, CUIT, notas.

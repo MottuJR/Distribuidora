@@ -482,6 +482,9 @@ export interface ItemStock {
 
 export type TipoMovimientoStock = 'COMPRA' | 'PEDIDO' | 'AJUSTE' | 'CONSUMO';
 
+/** Qué fue un ajuste de stock: pérdidas y diferencias de conteo cuentan como gasto al costo; el resto no. */
+export type TipoAjusteStock = 'PERDIDA' | 'FALTANTE' | 'SOBRANTE' | 'STOCK_INICIAL' | 'ERROR_CARGA';
+
 export interface MovimientoStock {
   id: number;
   fecha: string;
@@ -492,4 +495,5 @@ export interface MovimientoStock {
   pedidoId: number | null;
   motivo: string | null;
   usuarioNombre: string | null;
+  tipoAjuste: TipoAjusteStock | null;
 }

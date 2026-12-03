@@ -45,7 +45,7 @@ class EmpleadoIT extends AbstractIntegrationTest {
                 INSERT INTO productos (proveedor_id, codigo_barras, nombre, nombre_proveedor, unidades_por_bulto, costo_unitario)
                 VALUES (?, ?, 'Yerba 1kg', 'YERBA 1KG', 10, 500) RETURNING id""", Long.class, proveedor, "779" + sufijo);
         mockMvc.perform(post("/api/stock/" + producto + "/ajuste").header("Authorization", admin).contentType("application/json")
-                .content("{\"cantidad\":10,\"motivo\":\"Conteo\"}")).andExpect(status().isOk());
+                .content("{\"cantidad\":10,\"tipo\":\"STOCK_INICIAL\",\"motivo\":\"Conteo\"}")).andExpect(status().isOk());
 
         // Sacan del depósito: al costo (margen 0). El depósito puede registrar.
         long c1 = consumo(tokenJuan, juan, producto, 2, "1000");

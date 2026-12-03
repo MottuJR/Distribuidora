@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import type { ItemStock, MovimientoStock } from '../types';
+import type { ItemStock, MovimientoStock, TipoAjusteStock } from '../types';
 
 export async function listarStock(): Promise<ItemStock[]> {
   return (await apiClient.get<ItemStock[]>('/api/stock')).data;
@@ -14,6 +14,6 @@ export async function movimientosDeStock(productoId: number): Promise<Movimiento
   return (await apiClient.get<MovimientoStock[]>(`/api/stock/${productoId}/movimientos`)).data;
 }
 
-export async function ajustarStock(productoId: number, cantidad: number, motivo: string): Promise<ItemStock> {
-  return (await apiClient.post<ItemStock>(`/api/stock/${productoId}/ajuste`, { cantidad, motivo })).data;
+export async function ajustarStock(productoId: number, cantidad: number, tipo: TipoAjusteStock, motivo: string): Promise<ItemStock> {
+  return (await apiClient.post<ItemStock>(`/api/stock/${productoId}/ajuste`, { cantidad, tipo, motivo })).data;
 }
