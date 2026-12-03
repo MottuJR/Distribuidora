@@ -50,19 +50,19 @@ public class CuentaCorrienteService {
 
     @Transactional(readOnly = true)
     public CuentaCorrienteResponse deCliente(Long clienteId) {
-        record Fila(Instant fecha, String tipo, Long id, String descripcion, BigDecimal debe, BigDecimal haber) {
+        record Fila(Instant fecha, String tipo, Long id, String descripcion, BigDecimal debe, BigDecimal haber, String usuario) {
         }
         List<Fila> filas = new ArrayList<>();
         for (Pedido p : pedidoService.entregadosDeCliente(clienteId)) {
             filas.add(new Fila(p.getFechaEntrega() != null ? p.getFechaEntrega() : p.getFecha(), "PEDIDO", p.getId(),
-                    "Pedido N° " + p.getId() + " entregado", p.getTotal(), BigDecimal.ZERO));
+                    "Pedido N° " + p.getId() + " entregado", p.getTotal(), BigDecimal.ZERO, p.getVendedor().getNombre()));
         }
         for (Cobro c : cobroRepository.buscar(clienteId, Instant.EPOCH, Instant.now().plusSeconds(86_400))) {
             if (c.isAnulado()) {
                 continue;
             }
             filas.add(new Fila(c.getFecha(), "COBRO", c.getId(), "Cobro N° " + c.getId() + descripcionMedios(c),
-                    BigDecimal.ZERO, c.getTotal()));
+                    BigDecimal.ZERO, c.getTotal(), c.getUsuario().getNombre()));
         }
         filas.sort(Comparator.comparing(Fila::fecha));
 
@@ -74,7 +74,7 @@ public class CuentaCorrienteService {
             saldo = saldo.add(f.debe()).subtract(f.haber());
             entregado = entregado.add(f.debe());
             cobrado = cobrado.add(f.haber());
-            movimientos.add(new MovimientoCuentaResponse(f.fecha(), f.tipo(), f.id(), f.descripcion(), f.debe(), f.haber(), saldo));
+            movimientos.add(new MovimientoCuentaResponse(f.fecha(), f.tipo(), f.id(), f.descripcion(), f.debe(), f.haber(), saldo, f.usuario()));
         }
         return new CuentaCorrienteResponse(saldo(clienteId, entregado, cobrado), movimientos.reversed());
     }

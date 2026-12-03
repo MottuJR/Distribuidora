@@ -74,6 +74,8 @@ class CobroIT extends AbstractIntegrationTest {
         assertThat(ultimo.get("tipo").asText()).isEqualTo("COBRO");
         assertThat(ultimo.get("saldo").decimalValue()).isEqualByComparingTo("2000");
         assertThat(ultimo.get("descripcion").asText()).contains("efectivo", "MP Juan");
+        assertThat(ultimo.get("usuarioNombre").asText()).isNotBlank(); // quién cobró
+        assertThat(cuenta.get("movimientos").get(1).get("usuarioNombre").asText()).isNotBlank(); // quién vendió
 
         // Pagó de más: queda saldo a favor.
         cobrar("{\"tipo\":\"EFECTIVO\",\"monto\":5000}", null);

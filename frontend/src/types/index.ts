@@ -283,6 +283,8 @@ export interface MovimientoCuenta {
   debe: number;
   haber: number;
   saldo: number;
+  /** En un cobro, quién cobró; en un pedido, quién lo vendió. */
+  usuarioNombre: string;
 }
 
 export interface CuentaCorriente {

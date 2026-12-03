@@ -15,8 +15,11 @@ import { buscarPedidos } from '../api/pedidos';
 import { cuentaCorriente, saldosClientes } from '../api/cobros';
 import { mensajeDeError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { ESTADOS_PEDIDO, type Cliente, type CuentaCorriente, type EstadoPedido, type Pedido } from '../types';
+import { ESTADOS_PEDIDO, type Cliente, type CuentaCorriente, type MovimientoCuenta, type EstadoPedido, type Pedido } from '../types';
 import { formatearFecha, formatearPesos, normalizar } from '../utils/formato';
+
+/** En un cobro, quién cobró; en un pedido, quién lo vendió. */
+const quien = (m: MovimientoCuenta) => (m.tipo === 'COBRO' ? 'Cobró ' : 'Vendió ') + m.usuarioNombre;
 
 /** Saldo con color: rojo si debe, verde si tiene a favor. */
 function Saldo({ valor }: { valor: number }) {
@@ -185,7 +188,8 @@ export function ClientesPage() {
               label: 'Cuenta corriente',
               children: esCelular ? (
                 (cuenta?.movimientos ?? []).map((m) => (
-                  <ItemMovil key={m.tipo + m.referenciaId} titulo={m.descripcion} detalle={formatearFecha(m.fecha)}
+                  <ItemMovil key={m.tipo + m.referenciaId} titulo={m.descripcion}
+                    detalle={`${formatearFecha(m.fecha)} · ${quien(m)}`}
                     accion={<Flex vertical align="end">
                       {m.debe ? <Typography.Text>+{formatearPesos(m.debe)}</Typography.Text>
                         : <Typography.Text type="success">−{formatearPesos(m.haber)}</Typography.Text>}
@@ -199,6 +203,7 @@ export function ClientesPage() {
                   columns={[
                     { title: 'Fecha', dataIndex: 'fecha', render: formatearFecha },
                     { title: 'Movimiento', dataIndex: 'descripcion' },
+                    { title: 'Quién', render: (_, m) => quien(m) },
                     { title: 'Debe', dataIndex: 'debe', align: 'right', render: (v: number) => (v ? formatearPesos(v) : '') },
                     { title: 'Haber', dataIndex: 'haber', align: 'right', render: (v: number) => (v ? formatearPesos(v) : '') },
                     { title: 'Saldo', dataIndex: 'saldo', align: 'right', render: (v: number) => <Saldo valor={v} /> },
