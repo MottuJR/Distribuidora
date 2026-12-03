@@ -8,6 +8,10 @@ spring:
     hikari:
       # El plan gratis de Supabase limita las conexiones: con 5 sobra para esta app.
       maximum-pool-size: ${DB_POOL_SIZE:5}
+      # El pooler de Supabase corta conexiones quietas: se las mantiene vivas y se renuevan seguido, así
+      # no se usa una conexión ya cortada.
+      keepalive-time: 60000
+      max-lifetime: 300000
   jpa:
     show-sql: false
   # En el plan gratis de Render (muy poco procesador) la primera conexión segura puede tardar o cortarse:

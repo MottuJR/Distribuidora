@@ -47,7 +47,8 @@ public class SecurityConfig {
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
         // Para que el frontend pueda leer el nombre de los archivos que se descargan (ej. el Excel de la compra).
-        configuration.setExposedHeaders(List.of("Content-Disposition"));
+        // y el token renovado que manda JwtAuthenticationFilter.
+        configuration.setExposedHeaders(List.of("Content-Disposition", JwtAuthenticationFilter.HEADER_TOKEN_RENOVADO));
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);

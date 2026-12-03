@@ -39,6 +39,27 @@ public class JwtService {
                 .compact();
     }
 
+    /**
+     * Sesión que se renueva sola: si al token le queda menos de la mitad de su vida, devuelve uno nuevo
+     * con los mismos datos (el frontend lo guarda). Así, mientras se use, nunca vence. Null si no hace falta.
+     */
+    public String renovarSiHaceFalta(String token) {
+        Claims claims = parseClaims(token);
+        long restanteMs = claims.getExpiration().getTime() - System.currentTimeMillis();
+        if (restanteMs > expirationMinutes * 60_000 / 2) {
+            return null;
+        }
+        Instant ahora = Instant.now();
+        return Jwts.builder()
+                .subject(claims.getSubject())
+                .claim("rol", claims.get("rol"))
+                .claim("nombre", claims.get("nombre"))
+                .issuedAt(Date.from(ahora))
+                .expiration(Date.from(ahora.plusSeconds(expirationMinutes * 60)))
+                .signWith(key)
+                .compact();
+    }
+
     public String extraerEmail(String token) {
         return parseClaims(token).getSubject();
     }

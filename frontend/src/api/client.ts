@@ -16,7 +16,12 @@ apiClient.interceptors.request.use((config) => {
 });
 
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    // El backend renueva la sesión mientras se usa: se guarda el token nuevo para que no venza.
+    const renovado = response.headers["x-token-renovado"];
+    if (renovado) localStorage.setItem(TOKEN_KEY, renovado);
+    return response;
+  },
   (error) => {
     if (error.response?.status === 401 && window.location.pathname !== '/login') {
       localStorage.removeItem(TOKEN_KEY);

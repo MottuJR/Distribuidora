@@ -56,10 +56,25 @@ function NotaBulto({ b }: { b?: BultoConsolidado }) {
   );
 }
 
+interface Borrador {
+  clienteId?: number;
+  observaciones: string;
+  lineas: Linea[];
+}
+
+function leerBorrador(clave: string): Borrador | null {
+  try {
+    const raw = localStorage.getItem(clave);
+    return raw ? (JSON.parse(raw) as Borrador) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function PedidoFormPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { hasRole } = useAuth();
+  const { hasRole, usuario } = useAuth();
   const pedidoId = id && id !== 'nuevo' ? Number(id) : null;
   const esCelular = useEsCelular();
 
@@ -72,6 +87,10 @@ export function PedidoFormPage() {
   const [lineas, setLineas] = useState<Linea[]>([]);
   const [busqueda, setBusqueda] = useState('');
   const [guardando, setGuardando] = useState(false);
+  // Lo que se va cargando queda guardado en el navegador: si se corta la sesión o se cierra la página,
+  // al volver a entrar se recupera. Se borra al guardar el pedido o al tocar "Volver".
+  const claveBorrador = `borrador_pedido_${usuario?.id ?? 0}_${pedidoId ?? "nuevo"}`;
+  const [borradorListo, setBorradorListo] = useState(false);
 
   const editable = hasRole('DUENO', 'VENDEDOR') && (!pedido || pedido.estado === 'PENDIENTE');
 
@@ -111,10 +130,32 @@ export function PedidoFormPage() {
             unidades: i.unidades,
                 })));
         }
+        const borrador = leerBorrador(claveBorrador);
+        if (borrador && (!p || p.estado === 'PENDIENTE')) {
+          setClienteId(borrador.clienteId);
+          setObservaciones(borrador.observaciones);
+          setLineas(borrador.lineas);
+          message.info('Se recuperó el pedido que estabas cargando');
+        }
+        setBorradorListo(true);
       })
       .catch((err) => message.error(mensajeDeError(err, 'No se pudo cargar el pedido')))
       .finally(() => setCargando(false));
   }, [pedidoId]);
+
+  useEffect(() => {
+    if (!borradorListo) return;
+    if (!clienteId && !observaciones && lineas.length === 0) {
+      localStorage.removeItem(claveBorrador);
+    } else {
+      localStorage.setItem(claveBorrador, JSON.stringify({ clienteId, observaciones, lineas }));
+    }
+  }, [borradorListo, claveBorrador, clienteId, observaciones, lineas]);
+
+  function volver() {
+    localStorage.removeItem(claveBorrador);
+    navigate('/pedidos');
+  }
 
   const resultados = useMemo(() => {
     const texto = normalizar(busqueda.trim());
@@ -306,6 +347,7 @@ export function PedidoFormPage() {
     };
     try {
       const guardado = pedidoId ? await actualizarPedido(pedidoId, payload) : await crearPedido(payload);
+      localStorage.removeItem(claveBorrador);
       message.success(`Pedido N° ${guardado.id} guardado por ${formatearPesos(guardado.total)}`);
       navigate('/pedidos');
     } catch (err) {
@@ -573,7 +615,7 @@ export function PedidoFormPage() {
           )}
           {editable && !esCelular && (
             <Flex justify="end" gap={8} style={{ marginTop: 16 }}>
-              <Button onClick={() => navigate('/pedidos')}>Volver</Button>
+              <Button onClick={volver}>Volver</Button>
               <Button type="primary" size="large" loading={guardando} onClick={guardar}>
                 {pedidoId ? 'Guardar cambios' : 'Confirmar pedido'}
               </Button>

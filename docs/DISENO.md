@@ -132,3 +132,5 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 
 ## 6. Stack
 Igual que el ERP base: Java 21 + Spring Boot + JPA + PostgreSQL 16 + Flyway + JWT; React + TypeScript + Vite + Ant Design + Recharts. Puertos distintos a la panadería para poder correr los dos a la vez.
+
+Sesión: el token dura 12 horas y el backend manda uno nuevo (header `X-Token-Renovado`) cuando le queda menos de la mitad, así que mientras se use no vence. Solo un token inválido o vencido da 401; si la base no responde un momento se contesta 503 y no se saca al usuario. El pedido que se está cargando se guarda en el navegador (borrador) y se recupera si se corta la sesión; se borra al guardar o al tocar Volver.

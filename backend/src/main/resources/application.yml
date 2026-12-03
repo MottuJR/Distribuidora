@@ -16,7 +16,9 @@ spring:
 
 app:
   jwt:
-    expiration-minutes: 60
+    # 12 horas, y se renueva sola mientras se usa (ver JwtService.renovarSiHaceFalta): un vendedor no
+    # pierde la sesión en medio de la jornada.
+    expiration-minutes: 720
 
 server:
   # Render y Railway pasan el puerto en PORT.
