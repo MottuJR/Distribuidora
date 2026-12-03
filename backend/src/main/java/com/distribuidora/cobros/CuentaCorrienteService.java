@@ -20,7 +20,7 @@ import java.util.Set;
 
 /**
  * Cuenta corriente de cada cliente, calculada al vuelo (no se persiste):
- * saldo = pedidos entregados - cobros no anulados.
+ * saldo = pedidos entregados - cobros no anulados. Los cobros anulados se listan igual, marcados, sin contar.
  */
 @Service
 public class CuentaCorrienteService {
@@ -50,19 +50,18 @@ public class CuentaCorrienteService {
 
     @Transactional(readOnly = true)
     public CuentaCorrienteResponse deCliente(Long clienteId) {
-        record Fila(Instant fecha, String tipo, Long id, String descripcion, BigDecimal debe, BigDecimal haber, String usuario) {
+        record Fila(Instant fecha, String tipo, Long id, String descripcion, BigDecimal debe, BigDecimal haber, String usuario,
+                    boolean anulado, String motivo) {
         }
         List<Fila> filas = new ArrayList<>();
         for (Pedido p : pedidoService.entregadosDeCliente(clienteId)) {
             filas.add(new Fila(p.getFechaEntrega() != null ? p.getFechaEntrega() : p.getFecha(), "PEDIDO", p.getId(),
-                    "Pedido N° " + p.getId() + " entregado", p.getTotal(), BigDecimal.ZERO, p.getVendedor().getNombre()));
+                    "Pedido N° " + p.getId() + " entregado", p.getTotal(), BigDecimal.ZERO, p.getVendedor().getNombre(), false, null));
         }
         for (Cobro c : cobroRepository.buscar(clienteId, Instant.EPOCH, Instant.now().plusSeconds(86_400))) {
-            if (c.isAnulado()) {
-                continue;
-            }
+            // Los anulados quedan a la vista (tachados) pero no cuentan en el saldo.
             filas.add(new Fila(c.getFecha(), "COBRO", c.getId(), "Cobro N° " + c.getId() + descripcionMedios(c),
-                    BigDecimal.ZERO, c.getTotal(), c.getUsuario().getNombre()));
+                    BigDecimal.ZERO, c.getTotal(), c.getUsuario().getNombre(), c.isAnulado(), c.getMotivoAnulacion()));
         }
         filas.sort(Comparator.comparing(Fila::fecha));
 
@@ -71,10 +70,13 @@ public class CuentaCorrienteService {
         BigDecimal entregado = BigDecimal.ZERO;
         BigDecimal cobrado = BigDecimal.ZERO;
         for (Fila f : filas) {
-            saldo = saldo.add(f.debe()).subtract(f.haber());
-            entregado = entregado.add(f.debe());
-            cobrado = cobrado.add(f.haber());
-            movimientos.add(new MovimientoCuentaResponse(f.fecha(), f.tipo(), f.id(), f.descripcion(), f.debe(), f.haber(), saldo, f.usuario()));
+            if (!f.anulado()) {
+                saldo = saldo.add(f.debe()).subtract(f.haber());
+                entregado = entregado.add(f.debe());
+                cobrado = cobrado.add(f.haber());
+            }
+            movimientos.add(new MovimientoCuentaResponse(f.fecha(), f.tipo(), f.id(), f.descripcion(), f.debe(), f.haber(), saldo, f.usuario(),
+                    f.anulado(), f.motivo()));
         }
         return new CuentaCorrienteResponse(saldo(clienteId, entregado, cobrado), movimientos.reversed());
     }

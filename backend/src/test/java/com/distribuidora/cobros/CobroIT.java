@@ -145,6 +145,12 @@ class CobroIT extends AbstractIntegrationTest {
                 .contentType("application/json").content("{\"motivo\":\"Lo cargó dos veces\"}")).andExpect(status().isOk()));
         assertThat(anulado.get("anulado").asBoolean()).isTrue();
         assertThat(saldo()).isEqualTo("10000");
+        // Sigue en la cuenta corriente, marcado y con el motivo, sin cambiar el saldo.
+        JsonNode fila = json(mockMvc.perform(get("/api/cuenta-corriente/" + clienteId).header("Authorization", admin)))
+                .get("movimientos").get(0);
+        assertThat(fila.get("anulado").asBoolean()).isTrue();
+        assertThat(fila.get("motivoAnulacion").asText()).isEqualTo("Lo cargó dos veces");
+        assertThat(fila.get("saldo").decimalValue()).isEqualByComparingTo("10000");
         mockMvc.perform(post("/api/cobros/" + id + "/anular").header("Authorization", admin)
                 .contentType("application/json").content("{\"motivo\":\"otra vez\"}")).andExpect(status().isConflict());
     }

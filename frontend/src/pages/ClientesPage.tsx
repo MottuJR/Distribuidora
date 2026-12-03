@@ -20,6 +20,14 @@ import { formatearFecha, formatearPesos, normalizar } from '../utils/formato';
 
 /** En un cobro, quién cobró; en un pedido, quién lo vendió. */
 const quien = (m: MovimientoCuenta) => (m.tipo === 'COBRO' ? 'Cobró ' : 'Vendió ') + m.usuarioNombre;
+/** Un cobro anulado queda tachado, con el motivo al pasar el mouse (o tocar), y no cuenta en el saldo. */
+const descripcion = (m: MovimientoCuenta) => m.anulado ? (
+  <>
+    <Typography.Text delete type="secondary">{m.descripcion}</Typography.Text>{' '}
+    <Tooltip title={m.motivoAnulacion}><Tag color="red">Anulado</Tag></Tooltip>
+  </>
+) : m.descripcion;
+const monto = (v: number, m: MovimientoCuenta) => (v ? (m.anulado ? <Typography.Text delete type="secondary">{formatearPesos(v)}</Typography.Text> : formatearPesos(v)) : '');
 
 /** Saldo con color: rojo si debe, verde si tiene a favor. */
 function Saldo({ valor }: { valor: number }) {
@@ -188,11 +196,11 @@ export function ClientesPage() {
               label: 'Cuenta corriente',
               children: esCelular ? (
                 (cuenta?.movimientos ?? []).map((m) => (
-                  <ItemMovil key={m.tipo + m.referenciaId} titulo={m.descripcion}
+                  <ItemMovil key={m.tipo + m.referenciaId} titulo={descripcion(m)}
                     detalle={`${formatearFecha(m.fecha)} · ${quien(m)}`}
                     accion={<Flex vertical align="end">
                       {m.debe ? <Typography.Text>+{formatearPesos(m.debe)}</Typography.Text>
-                        : <Typography.Text type="success">−{formatearPesos(m.haber)}</Typography.Text>}
+                        : <Typography.Text type={m.anulado ? 'secondary' : 'success'} delete={m.anulado}>−{formatearPesos(m.haber)}</Typography.Text>}
                       <span style={{ fontSize: 12 }}>saldo <Saldo valor={m.saldo} /></span>
                     </Flex>} />
                 ))
@@ -202,10 +210,10 @@ export function ClientesPage() {
                   locale={{ emptyText: 'Sin movimientos' }}
                   columns={[
                     { title: 'Fecha', dataIndex: 'fecha', render: formatearFecha },
-                    { title: 'Movimiento', dataIndex: 'descripcion' },
+                    { title: 'Movimiento', render: (_, m) => descripcion(m) },
                     { title: 'Quién', render: (_, m) => quien(m) },
-                    { title: 'Debe', dataIndex: 'debe', align: 'right', render: (v: number) => (v ? formatearPesos(v) : '') },
-                    { title: 'Haber', dataIndex: 'haber', align: 'right', render: (v: number) => (v ? formatearPesos(v) : '') },
+                    { title: 'Debe', dataIndex: 'debe', align: 'right', render: monto },
+                    { title: 'Haber', dataIndex: 'haber', align: 'right', render: monto },
                     { title: 'Saldo', dataIndex: 'saldo', align: 'right', render: (v: number) => <Saldo valor={v} /> },
                   ]} />
               ),

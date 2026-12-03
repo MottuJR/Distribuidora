@@ -325,6 +325,9 @@ export interface MovimientoCuenta {
   saldo: number;
   /** En un cobro, quién cobró; en un pedido, quién lo vendió. */
   usuarioNombre: string;
+  /** Cobro anulado: se muestra tachado y no cuenta en el saldo. */
+  anulado: boolean;
+  motivoAnulacion: string | null;
 }
 
 export interface CuentaCorriente {
