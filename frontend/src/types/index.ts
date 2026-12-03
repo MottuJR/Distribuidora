@@ -288,6 +288,10 @@ export interface MedioCobro {
   cuentaDestinoId: number | null;
   cuentaDestinoNombre: string | null;
   comprobanteId: number | null;
+  /** Parte anulada sola (o con el cobro entero): no cuenta. */
+  anulado: boolean;
+  motivoAnulacion: string | null;
+  anuladoPorNombre: string | null;
 }
 
 export interface Cobro {

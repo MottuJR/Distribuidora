@@ -24,7 +24,7 @@ const quien = (m: MovimientoCuenta) => (m.tipo === 'COBRO' ? 'CobrÃ³ ' : 'VendiÃ
 const descripcion = (m: MovimientoCuenta) => m.anulado ? (
   <>
     <Typography.Text delete type="secondary">{m.descripcion}</Typography.Text>{' '}
-    <Tooltip title={m.motivoAnulacion}><Tag color="red">Anulado</Tag></Tooltip>
+    <Tooltip title={m.motivoAnulacion}><Tag color="red">Anulado {formatearPesos(m.haber)}</Tag></Tooltip>
   </>
 ) : m.descripcion;
 const monto = (v: number, m: MovimientoCuenta) => (v ? (m.anulado ? <Typography.Text delete type="secondary">{formatearPesos(v)}</Typography.Text> : formatearPesos(v)) : '');

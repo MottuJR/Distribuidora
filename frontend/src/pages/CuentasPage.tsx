@@ -237,7 +237,7 @@ export function CuentasPage() {
   const descripcion = (m: MovimientoSocio) => (
     <>
       {m.anulado ? <Typography.Text delete>{m.descripcion}</Typography.Text> : m.descripcion}
-      {m.anulado && <Tooltip title={m.motivoAnulacion}> <Tag color="red">Anulado</Tag></Tooltip>}
+      {m.anulado && <Tooltip title={m.motivoAnulacion}> <Tag color="red">Anulado {formatearPesos(m.debe || m.haber)}</Tag></Tooltip>}
     </>
   );
   const quien = (m: MovimientoSocio) =>

@@ -30,6 +30,11 @@ export async function registrarCobro(payload: CobroPayload): Promise<Cobro> {
   return (await apiClient.post<Cobro>('/api/cobros', payload)).data;
 }
 
+/** Anula una sola parte del cobro (el efectivo o una transferencia); el resto sigue vigente. */
+export async function anularMedioCobro(id: number, medioId: number, motivo: string): Promise<Cobro> {
+  return (await apiClient.post<Cobro>(`/api/cobros/${id}/medios/${medioId}/anular`, { motivo })).data;
+}
+
 export async function anularCobro(id: number, motivo: string): Promise<Cobro> {
   return (await apiClient.post<Cobro>(`/api/cobros/${id}/anular`, { motivo })).data;
 }

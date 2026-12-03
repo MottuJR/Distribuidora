@@ -103,6 +103,22 @@ public class CobroService {
         return CobroResponse.from(cobro);
     }
 
+    /** Anula una parte del cobro (el efectivo o una transferencia) y deja el resto vigente. */
+    @Transactional
+    public CobroResponse anularMedio(Long cobroId, Long medioId, String motivo, String emailUsuario) {
+        Cobro cobro = obtener(cobroId);
+        MedioCobro medio = cobro.getMedios().stream().filter(m -> m.getId().equals(medioId)).findFirst()
+                .orElseThrow(() -> new RecursoNoEncontradoException("Medio de pago no encontrado: " + medioId));
+        if (medio.isAnulado()) {
+            throw new ConflictoException("Esa parte del cobro ya estaba anulada");
+        }
+        cobro.anularMedio(medio, motivo.trim(), usuario(emailUsuario));
+        auditoriaService.registrar(emailUsuario, "Cobro", cobroId, AccionAuditoria.ACTUALIZAR,
+                "Anulada una parte del cobro (" + (medio.getTipo() == TipoMedio.EFECTIVO ? "efectivo" : "transf. " + medio.getCuentaDestino().getNombre())
+                        + " $" + medio.getMonto() + "): " + motivo.trim());
+        return CobroResponse.from(cobro);
+    }
+
     @Transactional
     public CobroResponse adjuntarComprobante(Long cobroId, Long medioId, MultipartFile archivo, String emailUsuario) {
         Cobro cobro = obtener(cobroId);

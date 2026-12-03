@@ -4,12 +4,14 @@ import { PaperClipOutlined, StopOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { type Dayjs } from 'dayjs';
 import { AppLayout } from '../layout/AppLayout';
-import { abrirComprobante, anularCobro, buscarCobros } from '../api/cobros';
+import { abrirComprobante, anularCobro, anularMedioCobro, buscarCobros } from '../api/cobros';
 import { listarClientes } from '../api/clientes';
 import { mensajeDeError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import type { Cliente, Cobro } from '../types';
+import type { Cliente, Cobro, MedioCobro } from '../types';
 import { formatearFecha, formatearPesos } from '../utils/formato';
+
+const nombreMedio = (m: MedioCobro) => (m.tipo === 'EFECTIVO' ? 'Efectivo' : `Transf. ${m.cuentaDestinoNombre}`);
 
 export function CobrosPage() {
   const { hasRole } = useAuth();
@@ -19,7 +21,8 @@ export function CobrosPage() {
   const [cargando, setCargando] = useState(true);
   const [clienteId, setClienteId] = useState<number>();
   const [rango, setRango] = useState<[Dayjs, Dayjs] | null>([dayjs().startOf('week'), dayjs()]);
-  const [anulando, setAnulando] = useState<Cobro | null>(null);
+  // Anular el cobro entero o, si viene medio, solo esa parte.
+  const [anulando, setAnulando] = useState<{ cobro: Cobro; medio?: MedioCobro } | null>(null);
   const [motivo, setMotivo] = useState('');
 
   const cargar = useCallback(() => {
@@ -39,7 +42,7 @@ export function CobrosPage() {
   const totales = useMemo(() => {
     const porDestino = new Map<string, number>();
     for (const c of cobros.filter((x) => !x.anulado)) {
-      for (const m of c.medios) {
+      for (const m of c.medios.filter((x) => !x.anulado)) {
         const clave = m.tipo === 'EFECTIVO' ? 'Efectivo' : m.cuentaDestinoNombre ?? 'Transferencia';
         porDestino.set(clave, (porDestino.get(clave) ?? 0) + m.monto);
       }
@@ -51,8 +54,13 @@ export function CobrosPage() {
   async function confirmarAnulacion() {
     if (!anulando || !motivo.trim()) return;
     try {
-      await anularCobro(anulando.id, motivo.trim());
-      message.success('Cobro anulado');
+      if (anulando.medio) {
+        await anularMedioCobro(anulando.cobro.id, anulando.medio.id, motivo.trim());
+        message.success('Parte del cobro anulada');
+      } else {
+        await anularCobro(anulando.cobro.id, motivo.trim());
+        message.success('Cobro anulado');
+      }
       setAnulando(null);
       cargar();
     } catch (err) {
@@ -72,7 +80,17 @@ export function CobrosPage() {
         <Flex vertical gap={2}>
           {c.medios.map((m) => (
             <span key={m.id}>
-              {m.tipo === 'EFECTIVO' ? 'Efectivo' : `Transf. ${m.cuentaDestinoNombre}`}: {formatearPesos(m.monto)}{' '}
+              <Typography.Text delete={m.anulado} type={m.anulado ? 'secondary' : undefined}>
+                {nombreMedio(m)}: {formatearPesos(m.monto)}
+              </Typography.Text>{' '}
+              {m.anulado && !c.anulado && (
+                <Tooltip title={`${m.motivoAnulacion} — ${m.anuladoPorNombre}`}><Tag color="red">Anulada</Tag></Tooltip>
+              )}
+              {esDueno && !m.anulado && c.medios.filter((x) => !x.anulado).length > 1 && (
+                <Tooltip title="Anular solo esta parte">
+                  <Button size="small" type="text" danger icon={<StopOutlined />} onClick={() => { setAnulando({ cobro: c, medio: m }); setMotivo(''); }} />
+                </Tooltip>
+              )}
               {m.comprobanteId && (
                 <Tooltip title="Ver comprobante">
                   <Button size="small" type="link" icon={<PaperClipOutlined />}
@@ -88,7 +106,12 @@ export function CobrosPage() {
       title: 'Total',
       dataIndex: 'total',
       align: 'right',
-      render: (t: number, c) => (c.anulado ? <Typography.Text delete>{formatearPesos(t)}</Typography.Text> : <b>{formatearPesos(t)}</b>),
+      render: (t: number, c) => {
+        if (c.anulado) return <Typography.Text delete>{formatearPesos(c.medios.reduce((s, m) => s + m.monto, 0))}</Typography.Text>;
+        const anulado = c.medios.filter((m) => m.anulado).reduce((s, m) => s + m.monto, 0);
+        return <Flex vertical align="end"><b>{formatearPesos(t)}</b>
+          {anulado > 0 && <Typography.Text type="danger" style={{ fontSize: 12 }}>anulado {formatearPesos(anulado)}</Typography.Text>}</Flex>;
+      },
     },
     {
       title: 'Estado',
@@ -105,8 +128,8 @@ export function CobrosPage() {
       width: 60,
       render: (_, c) =>
         esDueno && !c.anulado && (
-          <Tooltip title="Anular">
-            <Button type="text" danger icon={<StopOutlined />} onClick={() => { setAnulando(c); setMotivo(''); }} />
+          <Tooltip title={c.medios.filter((m) => !m.anulado).length > 1 ? 'Anular todo el cobro' : 'Anular'}>
+            <Button type="text" danger icon={<StopOutlined />} onClick={() => { setAnulando({ cobro: c }); setMotivo(''); }} />
           </Tooltip>
         ),
     },
@@ -130,10 +153,14 @@ export function CobrosPage() {
         </Space>}
         <Table columns={columnas} dataSource={cobros} rowKey="id" loading={cargando} pagination={{ pageSize: 50 }} />
       </Card>
-      <Modal title={anulando && `Anular cobro N° ${anulando.id} (${formatearPesos(anulando.total)})`} open={anulando != null}
+      <Modal title={anulando && (anulando.medio
+        ? `Anular solo ${nombreMedio(anulando.medio)} del cobro N° ${anulando.cobro.id} (${formatearPesos(anulando.medio.monto)})`
+        : `Anular cobro N° ${anulando.cobro.id} (${formatearPesos(anulando.cobro.total)})`)} open={anulando != null}
         onCancel={() => setAnulando(null)} onOk={confirmarAnulacion} okText="Anular" okButtonProps={{ danger: true, disabled: !motivo.trim() }}>
         <Typography.Paragraph type="secondary">
-          El cobro no se borra: queda registrado como anulado y deja de descontar del saldo del cliente.
+          {anulando?.medio
+            ? 'Solo se anula esta parte: el resto del cobro sigue valiendo. Queda registrada como anulada y deja de descontar del saldo del cliente.'
+            : 'El cobro no se borra: queda registrado como anulado y deja de descontar del saldo del cliente.'}
         </Typography.Paragraph>
         <Input.TextArea rows={2} maxLength={300} placeholder="Motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
       </Modal>

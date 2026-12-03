@@ -12,9 +12,15 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
-import java.math.BigDecimal;
+import com.distribuidora.core.usuario.Usuario;
 
-/** Una parte de un cobro: efectivo, o una transferencia a una cuenta (con su comprobante). */
+import java.math.BigDecimal;
+import java.time.Instant;
+
+/**
+ * Una parte de un cobro: efectivo, o una transferencia a una cuenta (con su comprobante). Se puede
+ * anular sola (por ejemplo, el cliente transfirió a la cuenta equivocada) sin anular el resto del cobro.
+ */
 @Entity
 @Table(name = "medios_cobro")
 public class MedioCobro {
@@ -42,6 +48,19 @@ public class MedioCobro {
     @Column(name = "comprobante_id")
     private Long comprobanteId;
 
+    @Column(nullable = false)
+    private boolean anulado;
+
+    @Column(name = "motivo_anulacion", length = 300)
+    private String motivoAnulacion;
+
+    @Column(name = "fecha_anulacion")
+    private Instant fechaAnulacion;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "anulado_por_id")
+    private Usuario anuladoPor;
+
     protected MedioCobro() {
     }
 
@@ -59,4 +78,15 @@ public class MedioCobro {
     public CuentaDestino getCuentaDestino() { return cuentaDestino; }
     public Long getComprobanteId() { return comprobanteId; }
     public void setComprobanteId(Long comprobanteId) { this.comprobanteId = comprobanteId; }
+    public boolean isAnulado() { return anulado; }
+    public String getMotivoAnulacion() { return motivoAnulacion; }
+    public Instant getFechaAnulacion() { return fechaAnulacion; }
+    public Usuario getAnuladoPor() { return anuladoPor; }
+
+    void anular(String motivo, Usuario usuario) {
+        this.anulado = true;
+        this.motivoAnulacion = motivo;
+        this.fechaAnulacion = Instant.now();
+        this.anuladoPor = usuario;
+    }
 }

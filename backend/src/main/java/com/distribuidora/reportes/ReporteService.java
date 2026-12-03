@@ -175,7 +175,7 @@ public class ReporteService {
                 FROM medios_cobro m
                 JOIN cobros c ON c.id = m.cobro_id
                 LEFT JOIN cuentas_destino cd ON cd.id = m.cuenta_destino_id
-                WHERE NOT c.anulado AND %s::date BETWEEN :desde AND :hasta
+                WHERE NOT m.anulado AND %s::date BETWEEN :desde AND :hasta
                 GROUP BY 1
                 ORDER BY monto DESC
                 """.formatted(LOCAL.formatted("c.fecha")), p,

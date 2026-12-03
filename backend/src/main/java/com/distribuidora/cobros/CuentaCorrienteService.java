@@ -59,9 +59,18 @@ public class CuentaCorrienteService {
                     "Pedido N° " + p.getId() + " entregado", p.getTotal(), BigDecimal.ZERO, p.getVendedor().getNombre(), false, null));
         }
         for (Cobro c : cobroRepository.buscar(clienteId, Instant.EPOCH, Instant.now().plusSeconds(86_400))) {
-            // Los anulados quedan a la vista (tachados) pero no cuentan en el saldo.
-            filas.add(new Fila(c.getFecha(), "COBRO", c.getId(), "Cobro N° " + c.getId() + descripcionMedios(c),
-                    BigDecimal.ZERO, c.getTotal(), c.getUsuario().getNombre(), c.isAnulado(), c.getMotivoAnulacion()));
+            // Lo vigente en una fila; cada parte anulada en otra, tachada y sin contar, con su monto y motivo.
+            if (!c.isAnulado()) {
+                filas.add(new Fila(c.getFecha(), "COBRO", c.getId(), "Cobro N° " + c.getId() + descripcionMedios(c),
+                        BigDecimal.ZERO, c.getTotal(), c.getUsuario().getNombre(), false, null));
+            }
+            for (MedioCobro m : c.getMedios()) {
+                if (m.isAnulado()) {
+                    filas.add(new Fila(c.getFecha(), "COBRO", c.getId(), "Cobro N° " + c.getId() + " (" + medio(m) + ")",
+                            BigDecimal.ZERO, m.getMonto(), c.getUsuario().getNombre(), true,
+                            (m.getAnuladoPor() != null ? "Anuló " + m.getAnuladoPor().getNombre() + ": " : "") + m.getMotivoAnulacion()));
+                }
+            }
         }
         filas.sort(Comparator.comparing(Fila::fecha));
 
@@ -81,10 +90,15 @@ public class CuentaCorrienteService {
         return new CuentaCorrienteResponse(saldo(clienteId, entregado, cobrado), movimientos.reversed());
     }
 
+    private static String medio(MedioCobro m) {
+        return m.getTipo() == TipoMedio.EFECTIVO ? "efectivo" : "transf. " + m.getCuentaDestino().getNombre();
+    }
+
+    /** Las partes vigentes del cobro. */
     private static String descripcionMedios(Cobro c) {
         List<String> partes = new ArrayList<>();
         for (MedioCobro m : c.getMedios()) {
-            partes.add(m.getTipo() == TipoMedio.EFECTIVO ? "efectivo" : "transf. " + m.getCuentaDestino().getNombre());
+            if (!m.isAnulado()) partes.add(medio(m));
         }
         return partes.isEmpty() ? "" : " (" + String.join(" + ", partes) + ")";
     }

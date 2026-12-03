@@ -149,10 +149,50 @@ class CobroIT extends AbstractIntegrationTest {
         JsonNode fila = json(mockMvc.perform(get("/api/cuenta-corriente/" + clienteId).header("Authorization", admin)))
                 .get("movimientos").get(0);
         assertThat(fila.get("anulado").asBoolean()).isTrue();
-        assertThat(fila.get("motivoAnulacion").asText()).isEqualTo("Lo cargó dos veces");
+        assertThat(fila.get("motivoAnulacion").asText()).endsWith("Lo cargó dos veces");
+        assertThat(fila.get("haber").decimalValue()).isEqualByComparingTo("6000");
         assertThat(fila.get("saldo").decimalValue()).isEqualByComparingTo("10000");
         mockMvc.perform(post("/api/cobros/" + id + "/anular").header("Authorization", admin)
                 .contentType("application/json").content("{\"motivo\":\"otra vez\"}")).andExpect(status().isConflict());
+    }
+
+    @Test
+    void seAnulaUnaParteDelCobroYElRestoSigueVigente() throws Exception {
+        JsonNode cobro = cobrar("""
+                {"tipo":"EFECTIVO","monto":4000},
+                {"tipo":"TRANSFERENCIA","monto":3000,"cuentaDestinoId":%d}""".formatted(cuentaA), pedidoId);
+        long id = cobro.get("id").asLong();
+        long efectivo = 0, transferencia = 0;
+        for (JsonNode m : cobro.get("medios")) {
+            if (m.get("tipo").asText().equals("EFECTIVO")) efectivo = m.get("id").asLong(); else transferencia = m.get("id").asLong();
+        }
+        assertThat(saldo()).isEqualTo("3000");
+
+        // El cliente transfirió a la cuenta equivocada: se anula solo la transferencia.
+        JsonNode parcial = json(mockMvc.perform(post("/api/cobros/" + id + "/medios/" + transferencia + "/anular").header("Authorization", admin)
+                .contentType("application/json").content("{\"motivo\":\"Cuenta equivocada\"}")).andExpect(status().isOk()));
+        assertThat(parcial.get("anulado").asBoolean()).isFalse();
+        assertThat(parcial.get("total").decimalValue()).isEqualByComparingTo("4000");
+        assertThat(saldo()).isEqualTo("6000");
+        mockMvc.perform(post("/api/cobros/" + id + "/medios/" + transferencia + "/anular").header("Authorization", admin)
+                .contentType("application/json").content("{\"motivo\":\"otra vez\"}")).andExpect(status().isConflict());
+
+        // En la cuenta corriente: el efectivo vigente y la transferencia anulada con su monto.
+        JsonNode movimientos = json(mockMvc.perform(get("/api/cuenta-corriente/" + clienteId).header("Authorization", admin))).get("movimientos");
+        JsonNode vigente = null, anulada = null;
+        for (JsonNode m : movimientos) {
+            if (m.get("tipo").asText().equals("COBRO")) { if (m.get("anulado").asBoolean()) anulada = m; else vigente = m; }
+        }
+        assertThat(vigente.get("haber").decimalValue()).isEqualByComparingTo("4000");
+        assertThat(anulada.get("haber").decimalValue()).isEqualByComparingTo("3000");
+        assertThat(anulada.get("descripcion").asText()).contains("MP Juan");
+        assertThat(anulada.get("motivoAnulacion").asText()).contains("Cuenta equivocada");
+
+        // Anular la última parte vigente anula el cobro entero.
+        JsonNode entero = json(mockMvc.perform(post("/api/cobros/" + id + "/medios/" + efectivo + "/anular").header("Authorization", admin)
+                .contentType("application/json").content("{\"motivo\":\"No pagó\"}")).andExpect(status().isOk()));
+        assertThat(entero.get("anulado").asBoolean()).isTrue();
+        assertThat(saldo()).isEqualTo("10000");
     }
 
     private String saldo() throws Exception {

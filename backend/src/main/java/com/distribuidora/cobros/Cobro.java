@@ -20,7 +20,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Pago de un cliente. No se borra nunca: si estuvo mal, se anula (y deja de contar en el saldo). */
+/**
+ * Pago de un cliente. No se borra nunca: si estuvo mal, se anula entero o una de sus partes (y deja de
+ * contar en el saldo). total = lo vigente; anulado = todas sus partes anuladas.
+ */
 @Entity
 @Table(name = "cobros")
 public class Cobro {
@@ -82,7 +85,23 @@ public class Cobro {
         total = total.add(monto);
     }
 
+    /** Anula lo que quedaba vigente: cada parte queda anulada con el mismo motivo. */
     public void anular(String motivo, Usuario usuario) {
+        medios.stream().filter(m -> !m.isAnulado()).forEach(m -> m.anular(motivo, usuario));
+        marcarAnulado(motivo, usuario);
+    }
+
+    /** Anula una sola parte: baja el total; si era la última vigente, queda anulado el cobro entero. */
+    public void anularMedio(MedioCobro medio, String motivo, Usuario usuario) {
+        medio.anular(motivo, usuario);
+        if (medios.stream().allMatch(MedioCobro::isAnulado)) {
+            marcarAnulado(motivo, usuario);
+        } else {
+            total = total.subtract(medio.getMonto());
+        }
+    }
+
+    private void marcarAnulado(String motivo, Usuario usuario) {
         this.anulado = true;
         this.motivoAnulacion = motivo;
         this.fechaAnulacion = Instant.now();

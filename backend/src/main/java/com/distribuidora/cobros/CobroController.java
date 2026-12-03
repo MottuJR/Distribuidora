@@ -62,6 +62,13 @@ public class CobroController {
         return cobroService.anular(id, request.motivo(), principal.getName());
     }
 
+    @PostMapping("/cobros/{id}/medios/{medioId}/anular")
+    @PreAuthorize("hasRole('DUENO')")
+    public CobroResponse anularMedio(@PathVariable Long id, @PathVariable Long medioId, @Valid @RequestBody AnularCobroRequest request,
+                                     Principal principal) {
+        return cobroService.anularMedio(id, medioId, request.motivo(), principal.getName());
+    }
+
     @PostMapping("/cobros/{id}/medios/{medioId}/comprobante")
     @PreAuthorize("hasAnyRole('DUENO', 'VENDEDOR')")
     public CobroResponse adjuntarComprobante(@PathVariable Long id, @PathVariable Long medioId,

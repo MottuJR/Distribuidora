@@ -17,7 +17,7 @@ public interface MovimientoSocioRepository extends JpaRepository<MovimientoSocio
 
     /** id medio, id cobro, fecha, monto, cuenta, cliente, quién cobró, comprobante, anulado, motivo (también los anulados, para que quede el registro). */
     @Query(value = """
-            select m.id, c.id as cobro_id, c.fecha, m.monto, cd.nombre as cuenta, cl.nombre as cliente, u.nombre as usuario, m.comprobante_id, c.anulado, c.motivo_anulacion
+            select m.id, c.id as cobro_id, c.fecha, m.monto, cd.nombre as cuenta, cl.nombre as cliente, u.nombre as usuario, m.comprobante_id, m.anulado, m.motivo_anulacion
             from medios_cobro m
             join cobros c on c.id = m.cobro_id
             join cuentas_destino cd on cd.id = m.cuenta_destino_id
@@ -45,7 +45,7 @@ public interface MovimientoSocioRepository extends JpaRepository<MovimientoSocio
             select s.id,
                    coalesce((select sum(m.monto) from medios_cobro m join cobros c on c.id = m.cobro_id
                              join cuentas_destino cd on cd.id = m.cuenta_destino_id
-                             where cd.socio_id = s.id and m.tipo = 'TRANSFERENCIA' and not c.anulado), 0) as cobrado,
+                             where cd.socio_id = s.id and m.tipo = 'TRANSFERENCIA' and not m.anulado), 0) as cobrado,
                    coalesce((select sum(g.monto - g.descuento_consumos) from gastos g
                              join cuentas_destino cd on cd.id = g.cuenta_id
                              where cd.socio_id = s.id and g.medio = 'TRANSFERENCIA' and not g.anulado), 0) as gastado,
