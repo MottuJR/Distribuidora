@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Button, Drawer, Flex, Layout, Menu, Tag, Tooltip, Typography } from 'antd';
-import { LogoutOutlined, MenuOutlined } from '@ant-design/icons';
+import { LogoutOutlined, MenuOutlined, MoonOutlined, SunOutlined } from '@ant-design/icons';
+import { useTema } from '../tema/TemaContext';
 import { useEsCelular } from '../hooks/useEsCelular';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
@@ -14,6 +15,14 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const location = useLocation();
   const esCelular = useEsCelular();
   const [menuAbierto, setMenuAbierto] = useState(false);
+  const { oscuro, setModo } = useTema();
+  // Sol/luna: pasa al otro modo y queda guardado en este dispositivo.
+  const botonTema = (
+    <Tooltip title={oscuro ? 'Modo claro' : 'Modo oscuro'}>
+      <Button type="text" aria-label={oscuro ? 'Modo claro' : 'Modo oscuro'} onClick={() => setModo(oscuro ? 'claro' : 'oscuro')}
+        icon={oscuro ? <SunOutlined style={{ color: 'white', fontSize: 18 }} /> : <MoonOutlined style={{ color: 'white', fontSize: 18 }} />} />
+    </Tooltip>
+  );
 
   const items = NAV_ITEMS.filter((item) => hasRole(...item.roles)).map((item) => ({
     key: item.key,
@@ -40,6 +49,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             textOverflow: 'ellipsis' }}>
             {location.pathname === '/inicio' ? '' : NAV_ITEMS.find((i) => location.pathname === i.key || location.pathname.startsWith(i.key + '/'))?.label}
           </Typography.Text>
+          {botonTema}
         </Layout.Header>
         <Drawer open={menuAbierto} placement="left" size={280} onClose={() => setMenuAbierto(false)}
           title={<><div>{usuario?.nombre}</div><Tag color="blue">{rol}</Tag></>}
@@ -86,6 +96,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <Flex align="center" gap={12}>
           <Tag color="blue">{rol}</Tag>
           <Typography.Text style={{ color: 'white' }}>{usuario?.nombre}</Typography.Text>
+          {botonTema}
           <Button icon={<LogoutOutlined />} onClick={logout}>
             Salir
           </Button>

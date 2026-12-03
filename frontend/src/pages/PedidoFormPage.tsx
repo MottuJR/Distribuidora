@@ -634,7 +634,7 @@ export function PedidoFormPage() {
           <>
             <div style={{ height: 64 }} />
             <Flex align="center" gap={8} style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 20, padding: '8px 12px',
-              background: 'white', boxShadow: '0 -2px 8px rgba(0,0,0,0.12)' }}>
+              background: 'var(--ant-color-bg-container, white)', boxShadow: '0 -2px 8px rgba(0,0,0,0.12)' }}>
               <div style={{ flex: 1 }}>
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>{lineas.length} productos</Typography.Text>
                 <div><Typography.Text strong style={{ fontSize: 18 }}>{formatearPesos(total)}</Typography.Text></div>

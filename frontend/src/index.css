@@ -29,8 +29,8 @@ body {
 
 .ant-menu-horizontal.ant-menu-dark > .ant-menu-item-selected,
 .ant-menu-horizontal.ant-menu-dark > .ant-menu-item-selected a {
-  background: #f5f5f5; /* el fondo de la página (colorBgLayout de antd) */
-  color: rgba(0, 0, 0, 0.88);
+  background: var(--ant-color-bg-layout, #f5f5f5); /* el fondo de la página, claro u oscuro */
+  color: var(--ant-color-text, rgba(0, 0, 0, 0.88));
   font-weight: 600;
 }
 

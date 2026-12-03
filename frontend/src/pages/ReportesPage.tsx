@@ -232,7 +232,7 @@ export function ReportesPage() {
                     <span>{label}</span><span style={{ color: color as string | undefined }}>{formatearPesos(valor as number)}</span>
                   </Flex>
                 ))}
-                <Flex justify="space-between" style={{ borderTop: '2px solid #f0f0f0', paddingTop: 8, fontWeight: 600, fontSize: 18 }}>
+                <Flex justify="space-between" style={{ borderTop: '2px solid var(--ant-color-border-secondary, #f0f0f0)', paddingTop: 8, fontWeight: 600, fontSize: 18 }}>
                   <span>= Ganancia neta</span>
                   <span style={{ color: t.neto >= 0 ? COLOR.neto : COLOR.gastos }}>{formatearPesos(t.neto)}</span>
                 </Flex>

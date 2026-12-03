@@ -317,7 +317,7 @@ export function GastosPage() {
                 </Form.Item>
               </Flex>
               {pendientes.length > 0 && (
-                <Card size="small" style={{ marginBottom: 16, background: '#fffbe6', borderColor: '#ffe58f' }}
+                <Card size="small" style={{ marginBottom: 16, background: 'var(--ant-color-warning-bg, #fffbe6)', borderColor: 'var(--ant-color-warning-border, #ffe58f)' }}
                   title="Sacó del depósito y lo debe: ¿se lo descontás?">
                   <Form.Item name="consumoIds" style={{ marginBottom: 8 }}>
                     <Checkbox.Group style={{ display: 'flex', flexDirection: 'column', gap: 4 }}

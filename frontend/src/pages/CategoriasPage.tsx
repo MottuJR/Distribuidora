@@ -56,7 +56,7 @@ export function CategoriasPage() {
     {
       title: 'Margen',
       dataIndex: 'margenPorcentaje',
-      render: (v: number | null) => (v != null ? `${v}%` : <span style={{ color: '#999' }}>usa el general</span>),
+      render: (v: number | null) => (v != null ? `${v}%` : <span style={{ color: 'var(--ant-color-text-tertiary, #999)' }}>usa el general</span>),
     },
     {
       title: 'Estado',

@@ -13,7 +13,7 @@ interface Props {
 /** Renglón para listas en el celular, en lugar de una fila de tabla. */
 export function ItemMovil({ titulo, detalle, accion, children, onClick }: Props) {
   return (
-    <div onClick={onClick} style={{ padding: '10px 4px', borderBottom: '1px solid #f0f0f0', cursor: onClick ? 'pointer' : undefined }}>
+    <div onClick={onClick} style={{ padding: '10px 4px', borderBottom: '1px solid var(--ant-color-border-secondary, #f0f0f0)', cursor: onClick ? 'pointer' : undefined }}>
       <Flex gap={8} align="center" justify="space-between">
         <div style={{ minWidth: 0, flex: 1 }}>
           <Typography.Text strong>{titulo}</Typography.Text>
