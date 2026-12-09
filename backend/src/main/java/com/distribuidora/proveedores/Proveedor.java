@@ -35,6 +35,10 @@ public class Proveedor extends Auditable {
     @Column(name = "vende_suelto", nullable = false)
     private boolean vendeSuelto;
 
+    /** Margen propio (%): reemplaza al general para sus productos. Null = usa el general. */
+    @Column(name = "margen_porcentaje", precision = 6, scale = 2)
+    private java.math.BigDecimal margenPorcentaje;
+
     protected Proveedor() {
     }
 
@@ -55,4 +59,6 @@ public class Proveedor extends Auditable {
     public void setActivo(boolean activo) { this.activo = activo; }
     public boolean isVendeSuelto() { return vendeSuelto; }
     public void setVendeSuelto(boolean vendeSuelto) { this.vendeSuelto = vendeSuelto; }
+    public java.math.BigDecimal getMargenPorcentaje() { return margenPorcentaje; }
+    public void setMargenPorcentaje(java.math.BigDecimal margenPorcentaje) { this.margenPorcentaje = margenPorcentaje; }
 }

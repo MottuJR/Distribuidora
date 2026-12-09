@@ -79,7 +79,7 @@ export function NuevoProductoModal({ open, proveedorId, onCerrar, onCreado }: Pr
           <Select allowClear showSearch placeholder="Sin categoría" filterOption={buscar}
             options={categorias.map((c) => ({ value: c.id, label: c.nombre }))} />
         </Form.Item>
-        <Form.Item name="margenPorcentaje" label="Margen propio (opcional)" extra="Vacío = el de la categoría o el general">
+        <Form.Item name="margenPorcentaje" label="Margen propio (opcional)" extra="Vacío = el de la categoría, el del proveedor o el general">
           <InputNumber min={0} precision={2} suffix="%" style={{ width: '100%' }} inputMode="decimal" />
         </Form.Item>
       </Form>

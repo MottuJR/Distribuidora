@@ -6,5 +6,7 @@ public enum OrigenMargen {
     CLIENTE,
     PRODUCTO,
     CATEGORIA,
+    /** Margen propio del proveedor (reemplaza al general). */
+    PROVEEDOR,
     GENERAL
 }

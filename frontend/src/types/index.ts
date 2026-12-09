@@ -38,6 +38,8 @@ export interface Proveedor {
   activo: boolean;
   /** Vende por unidad, no solo bulto cerrado (Baggio). */
   vendeSuelto: boolean;
+  /** Margen propio (%): reemplaza al general para sus productos. null = usa el general. */
+  margenPorcentaje: number | null;
 }
 
 export interface Categoria {
@@ -49,12 +51,13 @@ export interface Categoria {
 
 export type EstadoRevision = 'A_REVISAR' | 'REVISADO';
 
-export type OrigenMargen = 'CLIENTE' | 'PRODUCTO' | 'CATEGORIA' | 'GENERAL';
+export type OrigenMargen = 'CLIENTE' | 'PRODUCTO' | 'CATEGORIA' | 'PROVEEDOR' | 'GENERAL';
 
 export const ETIQUETA_ORIGEN_MARGEN: Record<OrigenMargen, string> = {
   CLIENTE: 'del cliente',
   PRODUCTO: 'propio',
   CATEGORIA: 'categoría',
+  PROVEEDOR: 'proveedor',
   GENERAL: 'general',
 };
 

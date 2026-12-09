@@ -8,7 +8,7 @@ import java.math.RoundingMode;
 /**
  * Precio de venta = costo por unidad × (1 + margen %), redondeado a centavos.
  * El margen sale, en este orden, del margen especial del cliente (para la categoría del producto o, si no, para su
- * proveedor), del producto, de su categoría o del margen general.
+ * proveedor), del producto, de su categoría, de su proveedor o del margen general.
  */
 @Service
 public class PrecioService {
@@ -34,6 +34,9 @@ public class PrecioService {
         } else if (producto.getCategoria() != null && producto.getCategoria().getMargenPorcentaje() != null) {
             margen = producto.getCategoria().getMargenPorcentaje();
             origen = OrigenMargen.CATEGORIA;
+        } else if (producto.getProveedor() != null && producto.getProveedor().getMargenPorcentaje() != null) {
+            margen = producto.getProveedor().getMargenPorcentaje();
+            origen = OrigenMargen.PROVEEDOR;
         } else {
             margen = margenGeneral;
             origen = OrigenMargen.GENERAL;

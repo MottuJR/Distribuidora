@@ -39,6 +39,13 @@ public class ProveedorController {
         return proveedorService.crear(request, principal.getName());
     }
 
+    @PutMapping("/{id}/margen")
+    public ProveedorResponse cambiarMargen(@PathVariable Long id,
+                                           @Valid @RequestBody com.distribuidora.proveedores.dto.MargenProveedorRequest request,
+                                           Principal principal) {
+        return proveedorService.cambiarMargen(id, request.margenPorcentaje(), principal.getName());
+    }
+
     @PutMapping("/{id}")
     public ProveedorResponse actualizar(@PathVariable Long id, @Valid @RequestBody ProveedorRequest request, Principal principal) {
         return proveedorService.actualizar(id, request, principal.getName());

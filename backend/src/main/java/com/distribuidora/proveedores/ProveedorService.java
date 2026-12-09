@@ -60,6 +60,17 @@ public class ProveedorService {
         return ProveedorResponse.from(proveedor);
     }
 
+    @Transactional
+    public ProveedorResponse cambiarMargen(Long id, java.math.BigDecimal margen, String emailUsuario) {
+        Proveedor proveedor = obtener(id);
+        java.math.BigDecimal antes = proveedor.getMargenPorcentaje();
+        proveedor.setMargenPorcentaje(margen);
+        auditoriaService.registrar(emailUsuario, "Proveedor", id, AccionAuditoria.ACTUALIZAR,
+                "Margen de " + proveedor.getNombre() + ": " + (antes == null ? "general" : antes.stripTrailingZeros().toPlainString() + "%")
+                        + " → " + (margen == null ? "general" : margen.stripTrailingZeros().toPlainString() + "%"));
+        return ProveedorResponse.from(proveedor);
+    }
+
     private void aplicar(Proveedor proveedor, ProveedorRequest request) {
         proveedor.setContacto(vacioANull(request.contacto()));
         proveedor.setTelefono(vacioANull(request.telefono()));

@@ -49,6 +49,21 @@ class PrecioServiceTest {
     }
 
     @Test
+    void elMargenDelProveedorPisaAlGeneralPeroNoALaCategoria() {
+        Producto conProveedor = producto(null, null);
+        conProveedor.getProveedor().setMargenPorcentaje(new BigDecimal("25"));
+        assertThat(precioService.calcular(conProveedor, new BigDecimal("100"), 6, GENERAL)).satisfies(p -> {
+            assertThat(p.origenMargen()).isEqualTo(OrigenMargen.PROVEEDOR);
+            assertThat(p.precioUnitario()).isEqualByComparingTo("125.00");
+        });
+
+        Producto conCategoria = producto(null, new BigDecimal("20"));
+        conCategoria.getProveedor().setMargenPorcentaje(new BigDecimal("25"));
+        assertThat(precioService.calcular(conCategoria, new BigDecimal("100"), 6, GENERAL).origenMargen())
+                .isEqualTo(OrigenMargen.CATEGORIA);
+    }
+
+    @Test
     void margenCeroDejaElPrecioIgualAlCosto() {
         PrecioVenta precio = precioService.calcular(producto(BigDecimal.ZERO, null), new BigDecimal("986.7649"), 18, GENERAL);
         assertThat(precio.precioUnitario()).isEqualByComparingTo("986.76");

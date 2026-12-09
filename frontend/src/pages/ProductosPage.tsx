@@ -284,7 +284,7 @@ export function ProductosPage() {
           </Space>
           <Form.Item name="tipoMargen" label="Margen">
             <Radio.Group options={[
-              { value: 'heredado', label: 'El de la categoría (o el general)' },
+              { value: 'heredado', label: 'El de la categoría, el proveedor o el general' },
               { value: 'propio', label: 'Propio de este producto' },
             ]} />
           </Form.Item>

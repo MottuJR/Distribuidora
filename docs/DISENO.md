@@ -50,6 +50,7 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
   - no existe → alta en el catálogo, sin categoría (queda para clasificar).
 - Vista previa antes de confirmar: nuevos, cambios de precio, cambios de nombre, productos que dejaron de venir.
 
+- **Margen por proveedor (2026-12-09, V29)**: `proveedores.margen_porcentaje` (null = general). `PrecioService` lo usa después de la categoría y antes del general (`OrigenMargen.PROVEEDOR`). Se edita en Configuración con `PUT /api/proveedores/{id}/margen` (aparte del PUT del proveedor, que no lo toca); queda en la auditoría. Los pedidos ya tomados no cambian.
 ### 3.2 Catálogo histórico de productos
 - **Costo editable (2026-12-09)**: `ActualizarProductoRequest.costoUnitario` (opcional). `CorreccionFormatoService.actualizarProducto` lo aplica después de una eventual corrección de formato, comparando al centavo: `productos.costo_unitario`, los `items_lista` de listas vigentes (`ListaService.cambiarCostoVigente`) y `stock.costo_unitario` (`StockService.cambiarCosto`). El precio de venta no se guarda: sale de costo + margen. Los pedidos ya tomados no cambian.
 - Todos los productos que alguna vez vinieron en una lista, aunque esta semana no estén.
