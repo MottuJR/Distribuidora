@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Card, Flex, Popconfirm, Table, Tag, Typography, message } from 'antd';
-import { LockOutlined, ShoppingCartOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Flex, Modal, Popconfirm, Select, Table, Tag, Typography, message } from 'antd';
+import { InboxOutlined, LockOutlined, ShoppingCartOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { useNavigate } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
-import { cerrarPedidos, historialCompras, semanaCompras } from '../api/compras';
+import { cerrarPedidos, historialCompras, nuevaCompraDeposito, semanaCompras } from '../api/compras';
+import { listarProveedores } from '../api/proveedores';
+import { bultosDeLaSemana } from '../api/pedidos';
+import { BultosAbiertos } from '../components/BultosAbiertos';
+import type { BultoConsolidado } from '../types';
 import { mensajeDeError } from '../api/client';
-import type { Compra, ListaSemana } from '../types';
-import { formatearFecha } from '../utils/formato';
+import type { Compra, ListaSemana, Proveedor } from '../types';
+import { formatearFecha, normalizar } from '../utils/formato';
 
 /** Cierre de la toma de pedidos por proveedor y compras al mayorista. */
 export function ComprasPage() {
@@ -15,6 +19,28 @@ export function ComprasPage() {
   const [semana, setSemana] = useState<ListaSemana[]>([]);
   const [historial, setHistorial] = useState<Compra[]>([]);
   const [cargando, setCargando] = useState(true);
+  const [bultos, setBultos] = useState<BultoConsolidado[] | null>(null);
+  // Compra para el depósito: se elige el proveedor y se arma a mano.
+  const [proveedores, setProveedores] = useState<Proveedor[] | null>(null);
+  const [eligiendo, setEligiendo] = useState(false);
+  const [proveedorDeposito, setProveedorDeposito] = useState<number>();
+  const [creando, setCreando] = useState(false);
+
+  function abrirDeposito() {
+    setEligiendo(true);
+    if (proveedores == null) listarProveedores().then(setProveedores).catch((err) => message.error(mensajeDeError(err, 'No se pudieron cargar los proveedores')));
+  }
+
+  async function crearDeposito() {
+    if (proveedorDeposito == null) return;
+    setCreando(true);
+    try {
+      navigate(`/compras/${(await nuevaCompraDeposito(proveedorDeposito)).id}`);
+    } catch (err) {
+      message.error(mensajeDeError(err, 'No se pudo crear la compra'));
+      setCreando(false);
+    }
+  }
 
   const cargar = useCallback(() => {
     Promise.all([semanaCompras(), historialCompras()])
@@ -27,6 +53,9 @@ export function ComprasPage() {
   }, []);
 
   useEffect(cargar, [cargar]);
+  useEffect(() => {
+    bultosDeLaSemana().then(setBultos).catch(() => setBultos([]));
+  }, []);
 
   async function cerrar(l: ListaSemana) {
     try {
@@ -76,7 +105,8 @@ export function ComprasPage() {
   return (
     <AppLayout>
       <Flex vertical gap={16}>
-        <Card title="Compras de la semana">
+        <Card title="Compras de la semana"
+          extra={<Button icon={<InboxOutlined />} onClick={abrirDeposito}>Compra para el depósito</Button>}>
           <Typography.Paragraph type="secondary">
             Cuando termina la toma de pedidos (martes a la tarde), cerrá los pedidos de cada proveedor: el sistema suma lo
             pedido por todos los clientes y arma la compra en bultos. Ahí ajustás los bultos y bajás el Excel para el mayorista.
@@ -86,13 +116,19 @@ export function ComprasPage() {
           )}
           <Table columns={columnas} dataSource={semana} rowKey="listaId" loading={cargando} pagination={false} />
         </Card>
+        {/* Antes de cerrar: los medios bultos y quién los pidió, para llamar al cliente o sacarlos. */}
+        <BultosAbiertos filas={bultos ?? []} cargando={bultos == null} />
         <Card title="Historial de compras" size="small">
           <Table size="small" rowKey="id" dataSource={historial} pagination={{ pageSize: 10 }}
             onRow={(c) => ({ onClick: () => navigate(`/compras/${c.id}`), style: { cursor: 'pointer' } })}
             columns={[
               { title: 'N°', dataIndex: 'id', width: 70 },
               { title: 'Fecha', dataIndex: 'fecha', render: formatearFecha },
-              { title: 'Proveedor', dataIndex: 'proveedorNombre' },
+              {
+                title: 'Proveedor',
+                dataIndex: 'proveedorNombre',
+                render: (n: string, c) => <>{n}{c.deposito && <Tag color="cyan" style={{ marginLeft: 6 }}>Para el depósito</Tag>}</>,
+              },
               { title: 'Bultos', dataIndex: 'totalBultos', align: 'right' },
               { title: 'Armó', dataIndex: 'usuarioNombre', render: (v) => v ?? '—' },
               {
@@ -104,6 +140,18 @@ export function ComprasPage() {
             ]} />
         </Card>
       </Flex>
+      <Modal open={eligiendo} title="Compra para el depósito" okText="Armar compra" cancelText="Volver"
+        okButtonProps={{ disabled: proveedorDeposito == null }} confirmLoading={creando}
+        onOk={crearDeposito} onCancel={() => setEligiendo(false)}>
+        <Typography.Paragraph type="secondary">
+          Para pedirle al proveedor productos que no vienen en la lista de la semana (o para tener stock). Cargás los
+          productos a mano y, cuando llega la mercadería, todo entra al depósito.
+        </Typography.Paragraph>
+        <Select showSearch style={{ width: '100%' }} placeholder="Elegí el proveedor" loading={proveedores == null}
+          value={proveedorDeposito} onChange={setProveedorDeposito}
+          filterOption={(input, o) => normalizar(String(o?.label ?? '')).includes(normalizar(input))}
+          options={(proveedores ?? []).map((p) => ({ value: p.id, label: p.nombre }))} />
+      </Modal>
     </AppLayout>
   );
 }

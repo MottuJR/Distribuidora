@@ -115,65 +115,95 @@ public class ExcelCompra {
     }
 
     /**
-     * Planilla de pedido para proveedores sin Excel original (Baggio): por producto, precio por
-     * unidad, bultos y unidades sueltas en columnas separadas, total en unidades y en pesos.
+     * Planilla de pedido para el proveedor (cuando no hay un Excel suyo para completar), con el mismo formato
+     * que la lista de Mariano Max: encabezado violeta, Arial 10 centrado con bordes finos, orden alfabético,
+     * primera fila fija y al pie "B&B Distribuidora - fecha" y el número de página.
      */
     public byte[] planilla(String proveedor, List<ItemCompra> items) {
         try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Sheet hoja = wb.createSheet("Pedido");
-            org.apache.poi.ss.usermodel.CellStyle pesos = wb.createCellStyle();
-            pesos.setDataFormat(wb.createDataFormat().getFormat("\"$\" #,##0.00"));
-            org.apache.poi.ss.usermodel.Font negrita = wb.createFont();
-            negrita.setBold(true);
-            org.apache.poi.ss.usermodel.CellStyle titulo = wb.createCellStyle();
-            titulo.setFont(negrita);
-
-            Row cabecera = hoja.createRow(0);
-            cabecera.createCell(0).setCellValue("Pedido a " + proveedor);
-            cabecera.getCell(0).setCellStyle(titulo);
-            String[] titulos = {"Código", "Descripción", "Precio x unidad", "U. x bulto", "Bultos", "Unidades sueltas",
-                    "Total unidades", "Total"};
-            Row encabezado = hoja.createRow(2);
-            for (int c = 0; c < titulos.length; c++) {
-                encabezado.createCell(c).setCellValue(titulos[c]);
-                encabezado.getCell(c).setCellStyle(titulo);
-            }
-            int n = 3;
-            long unidades = 0;
-            double total = 0;
+            org.apache.poi.xssf.usermodel.XSSFSheet hoja = wb.createSheet("Pedido");
             List<ItemCompra> ordenados = items.stream().filter(i -> i.unidadesCompradas() > 0)
                     .sorted(java.util.Comparator.comparing(i -> i.getItemLista().getDescripcion())).toList();
+            boolean conSueltas = ordenados.stream().anyMatch(i -> i.getUnidadesSueltas() > 0);
+
+            List<String> titulos = new java.util.ArrayList<>(List.of("Descripción", "Presentación", "U. x Bulto", "PRECIO",
+                    "Código de Barra", "PEDIDO"));
+            if (conSueltas) titulos.add("UNIDADES");
+            int[] anchos = {55, 14, 11, 14, 18, 10, 11};
+            for (int c = 0; c < titulos.size(); c++) hoja.setColumnWidth(c, anchos[c] * 256);
+
+            var cabecera = estilo(wb, true);
+            var texto = estilo(wb, false);
+            var entero = estilo(wb, false);
+            entero.setDataFormat(wb.createDataFormat().getFormat("#,##0"));
+            var precio = estilo(wb, false);
+            precio.setDataFormat(wb.createDataFormat().getFormat("#,##0.00"));
+            var pedido = estilo(wb, false);
+            pedido.setDataFormat(wb.createDataFormat().getFormat("#,##0"));
+            pedido.getFont().setBold(true);
+
+            Row cab = hoja.createRow(0);
+            for (int c = 0; c < titulos.size(); c++) celda(cab, c, titulos.get(c), cabecera);
+            int n = 1;
             for (ItemCompra i : ordenados) {
                 ItemLista item = i.getItemLista();
-                double precio = item.getCostoUnitario().doubleValue();
-                long cantidad = i.unidadesCompradas();
                 Row r = hoja.createRow(n++);
-                r.createCell(0).setCellValue(item.getProducto().getCodigoBarras());
-                r.createCell(1).setCellValue(item.getDescripcion());
-                r.createCell(2).setCellValue(precio);
-                r.getCell(2).setCellStyle(pesos);
-                r.createCell(3).setCellValue(item.getUnidadesPorBulto());
-                r.createCell(4).setCellValue(i.getBultos());
-                r.createCell(5).setCellValue(i.getUnidadesSueltas());
-                r.createCell(6).setCellValue(cantidad);
-                r.createCell(7).setCellValue(Math.round(precio * cantidad * 100) / 100.0);
-                r.getCell(7).setCellStyle(pesos);
-                unidades += cantidad;
-                total += precio * cantidad;
+                celda(r, 0, item.getDescripcion(), texto);
+                celda(r, 1, item.getPresentacion() != null ? item.getPresentacion() : "", texto);
+                numero(r, 2, item.getUnidadesPorBulto(), entero);
+                numero(r, 3, item.getCostoUnitario().doubleValue(), precio);
+                celda(r, 4, item.getProducto().getCodigoBarras().startsWith("MAN-") ? "" : item.getProducto().getCodigoBarras(), texto);
+                numero(r, 5, i.getBultos(), pedido);
+                if (conSueltas) numero(r, 6, i.getUnidadesSueltas(), pedido);
             }
-            Row pie = hoja.createRow(n + 1);
-            pie.createCell(1).setCellValue("TOTAL");
-            pie.getCell(1).setCellStyle(titulo);
-            pie.createCell(6).setCellValue(unidades);
-            pie.createCell(7).setCellValue(Math.round(total * 100) / 100.0);
-            pie.getCell(7).setCellStyle(pesos);
-            for (int c = 0; c < titulos.length; c++) {
-                hoja.autoSizeColumn(c);
-            }
+
+            hoja.createFreezePane(0, 1);
+            hoja.setRepeatingRows(new org.apache.poi.ss.util.CellRangeAddress(0, 0, 0, titulos.size() - 1));
+            hoja.getPrintSetup().setPaperSize(org.apache.poi.ss.usermodel.PrintSetup.A4_PAPERSIZE);
+            hoja.setFitToPage(true);
+            hoja.getPrintSetup().setFitWidth((short) 1);
+            hoja.getPrintSetup().setFitHeight((short) 0);
+            String fecha = java.time.LocalDateTime.now(java.time.ZoneId.of("America/Argentina/Buenos_Aires"))
+                    .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"));
+            hoja.getFooter().setCenter("B&&B Distribuidora - " + fecha);
+            hoja.getFooter().setRight("Página &P de &N");
             wb.write(out);
             return out.toByteArray();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
         }
+    }
+
+    /** Arial 10 centrado con bordes finos; la cabecera en violeta con letra blanca (como la lista de Mariano Max). */
+    private static org.apache.poi.xssf.usermodel.XSSFCellStyle estilo(XSSFWorkbook wb, boolean cabecera) {
+        var fuente = wb.createFont();
+        fuente.setFontName("Arial");
+        fuente.setFontHeightInPoints((short) 10);
+        var s = wb.createCellStyle();
+        s.setFont(fuente);
+        s.setAlignment(org.apache.poi.ss.usermodel.HorizontalAlignment.CENTER);
+        s.setVerticalAlignment(org.apache.poi.ss.usermodel.VerticalAlignment.CENTER);
+        s.setBorderTop(org.apache.poi.ss.usermodel.BorderStyle.THIN);
+        s.setBorderBottom(org.apache.poi.ss.usermodel.BorderStyle.THIN);
+        s.setBorderLeft(org.apache.poi.ss.usermodel.BorderStyle.THIN);
+        s.setBorderRight(org.apache.poi.ss.usermodel.BorderStyle.THIN);
+        if (cabecera) {
+            fuente.setColor(org.apache.poi.ss.usermodel.IndexedColors.WHITE.getIndex());
+            s.setFillForegroundColor(new org.apache.poi.xssf.usermodel.XSSFColor(new byte[]{(byte) 0x80, 0x00, (byte) 0x80}, null));
+            s.setFillPattern(org.apache.poi.ss.usermodel.FillPatternType.SOLID_FOREGROUND);
+        }
+        return s;
+    }
+
+    private static void celda(Row r, int c, String valor, org.apache.poi.ss.usermodel.CellStyle estilo) {
+        Cell cell = r.createCell(c);
+        cell.setCellValue(valor);
+        cell.setCellStyle(estilo);
+    }
+
+    private static void numero(Row r, int c, double valor, org.apache.poi.ss.usermodel.CellStyle estilo) {
+        Cell cell = r.createCell(c);
+        cell.setCellValue(valor);
+        cell.setCellStyle(estilo);
     }
 }

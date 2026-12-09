@@ -78,9 +78,11 @@ export interface Producto {
   precioBulto: number;
   estadoRevision: EstadoRevision;
   activo: boolean;
+  /** Listas en PDF: el precio que manda el proveedor es por caja (true) o por unidad (false); null = no es de una lista en PDF. */
+  precioPorBulto: boolean | null;
 }
 
-export type EstadoLista = 'VIGENTE' | 'RETIRADA';
+export type EstadoLista = 'VIGENTE' | 'RETIRADA' | 'DEPOSITO';
 
 export interface ListaProveedor {
   id: number;
@@ -211,6 +213,10 @@ export interface ItemPedido {
   cantidadTotal: number;
   precioUnitario: number;
   subtotal: number;
+  /** El que calculó el sistema; el dueño puede poner uno propio (precioManual) y/o un descuento, solo en este pedido. */
+  precioLista: number;
+  precioManual: number | null;
+  descuentoPorcentaje: number;
 }
 
 export interface Pedido {
@@ -230,6 +236,23 @@ export interface Pedido {
   items: ItemPedido[];
   /** Lo que no vino del mayorista y se sacó del pedido (solo en el detalle). */
   faltantes: Faltante[];
+  /** Lo que se rompió en el reparto y se sacó del pedido (solo en el detalle). */
+  roturas: Rotura[];
+}
+
+/** Se rompió en el reparto: se le sacó al pedido y cuenta como pérdida al costo (costoTotal solo para el dueño). */
+export interface Rotura {
+  id: number;
+  clave: string;
+  descripcion: string;
+  presentacion: string | null;
+  unidades: number;
+  precioUnitario: number;
+  subtotal: number;
+  costoTotal: number | null;
+  motivo: string;
+  usuarioNombre: string | null;
+  fecha: string;
 }
 
 export interface CuentaDestino {
@@ -317,12 +340,13 @@ export interface SaldoCliente {
   clienteId: number;
   totalEntregado: number;
   totalCobrado: number;
+  totalNotasCredito: number;
   saldo: number;
 }
 
 export interface MovimientoCuenta {
   fecha: string;
-  tipo: 'PEDIDO' | 'COBRO';
+  tipo: 'PEDIDO' | 'COBRO' | 'NOTA_CREDITO';
   referenciaId: number;
   descripcion: string;
   debe: number;
@@ -354,6 +378,16 @@ export interface BultoConsolidado {
   faltanParaCerrar: number;
   cantidadPedidos: number;
   pedidosCerrados: boolean;
+  /** Cada pedido con lo que pidió (al vendedor, solo los suyos). */
+  quienes: QuienPidio[];
+}
+
+export interface QuienPidio {
+  pedidoId: number;
+  clienteNombre: string;
+  bultos: number;
+  unidades: number;
+  cantidadTotal: number;
 }
 
 export type EstadoCompra = 'BORRADOR' | 'CONFIRMADA' | 'RECIBIDA';
@@ -410,6 +444,7 @@ export interface ItemCompra {
   /** Proveedores que venden por unidad: unidades sueltas además de los bultos. */
   unidadesSueltas: number;
   sueltasSugeridas: number;
+  productoId: number;
 }
 
 export interface Compra {
@@ -439,6 +474,8 @@ export interface Compra {
   faltantes: Faltante[];
   /** El proveedor vende por unidad: se compran unidades sueltas. */
   vendeSuelto: boolean;
+  /** Compra para el depósito: productos cargados a mano; todo lo que llega va al stock. */
+  deposito: boolean;
 }
 
 /** Renglón del remito que no está en la lista del proveedor. */
@@ -480,7 +517,7 @@ export interface ItemStock {
   actualizado: string;
 }
 
-export type TipoMovimientoStock = 'COMPRA' | 'PEDIDO' | 'AJUSTE' | 'CONSUMO';
+export type TipoMovimientoStock = 'COMPRA' | 'PEDIDO' | 'AJUSTE' | 'CONSUMO' | 'DEVOLUCION';
 
 /** Qué fue un ajuste de stock: pérdidas y diferencias de conteo cuentan como gasto al costo; el resto no. */
 export type TipoAjusteStock = 'PERDIDA' | 'FALTANTE' | 'SOBRANTE' | 'STOCK_INICIAL' | 'ERROR_CARGA';
@@ -496,4 +533,48 @@ export interface MovimientoStock {
   motivo: string | null;
   usuarioNombre: string | null;
   tipoAjuste: TipoAjusteStock | null;
+}
+
+export type MotivoNotaCredito = 'DEVOLUCION' | 'MERCADERIA_DANADA' | 'DESCUENTO' | 'ERROR_PRECIO' | 'OTRO';
+
+/** Lo devuelto vuelve al depósito (se puede vender) o se pierde (pérdida de mercadería al costo). */
+export type DestinoDevolucion = 'DEPOSITO' | 'PERDIDA';
+
+export interface ItemNotaCredito {
+  clave: string;
+  descripcion: string;
+  presentacion: string | null;
+  unidades: number;
+  precioUnitario: number;
+  subtotal: number;
+  destino: DestinoDevolucion;
+}
+
+export interface NotaCredito {
+  id: number;
+  clienteId: number;
+  clienteNombre: string;
+  clienteDireccion: string | null;
+  clienteCuit: string | null;
+  pedidoId: number | null;
+  fecha: string;
+  motivo: MotivoNotaCredito;
+  motivoEtiqueta: string;
+  detalle: string | null;
+  montoLibre: number;
+  total: number;
+  usuarioNombre: string;
+  anulada: boolean;
+  motivoAnulacion: string | null;
+  items: ItemNotaCredito[];
+}
+
+/** Una línea de un pedido entregado y cuánto todavía se puede devolver. */
+export interface LineaAcreditable {
+  clave: string;
+  descripcion: string;
+  presentacion: string | null;
+  vendidas: number;
+  disponibles: number;
+  precioUnitario: number;
 }

@@ -42,6 +42,16 @@ export async function cancelarPedido(id: number): Promise<Pedido> {
   return (await apiClient.post<Pedido>(`/api/pedidos/${id}/cancelar`)).data;
 }
 
+/** Se rompió en el reparto: se le sacan esas unidades a la línea (clave "L…" o "S…") y quedan como pérdida. */
+export async function registrarRotura(id: number, clave: string, unidades: number, motivo: string): Promise<Pedido> {
+  return (await apiClient.post<Pedido>(`/api/pedidos/${id}/roturas`, { clave, unidades, motivo })).data;
+}
+
+/** Fue un error: las unidades vuelven al pedido (solo el dueño, con el pedido pendiente). */
+export async function deshacerRotura(roturaId: number): Promise<Pedido> {
+  return (await apiClient.post<Pedido>(`/api/pedidos/roturas/${roturaId}/deshacer`)).data;
+}
+
 export async function bultosDeLaSemana(): Promise<BultoConsolidado[]> {
   return (await apiClient.get<BultoConsolidado[]>('/api/pedidos/bultos')).data;
 }

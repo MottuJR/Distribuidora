@@ -59,6 +59,19 @@ public class EmpleadoController {
         return empleadoService.miCuenta(principal.getName());
     }
 
+    @GetMapping("/mi-cuenta/deposito")
+    @PreAuthorize("hasAnyRole('DUENO', 'DEPOSITO', 'VENDEDOR')")
+    public List<com.distribuidora.empleados.dto.ProductoParaSacar> paraSacar(Principal principal) {
+        return consumoService.paraSacar(principal.getName());
+    }
+
+    @PostMapping("/mi-cuenta/consumos")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('DUENO', 'DEPOSITO', 'VENDEDOR')")
+    public ConsumoResponse registrarMio(@Valid @RequestBody ConsumoRequest request, Principal principal) {
+        return consumoService.registrarMio(principal.getName(), request);
+    }
+
     @PutMapping("/empleados/{id}/margen")
     @PreAuthorize("hasRole('DUENO')")
     public EmpleadoResponse margen(@PathVariable Long id, @Valid @RequestBody MargenRequest request, Principal principal) {

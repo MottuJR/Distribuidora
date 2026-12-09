@@ -1,7 +1,8 @@
 import { Button, Card, Table, Tag, Typography } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import type { BultoConsolidado } from '../types';
+import { useNavigate } from 'react-router-dom';
+import type { BultoConsolidado, QuienPidio } from '../types';
 import { formatearCantidad } from '../utils/cantidad';
 import { useEsCelular } from '../hooks/useEsCelular';
 import { ItemMovil } from './ItemMovil';
@@ -20,6 +21,17 @@ interface Props {
  */
 export function BultosAbiertos({ filas, cargando, titulo, onCompletar }: Props) {
   const esCelular = useEsCelular();
+  const navigate = useNavigate();
+  // Quién pidió (ej. "Graciela 6 u."): cada uno lleva a su pedido.
+  const quienes = (f: BultoConsolidado) => (f.quienes ?? []).map((q: QuienPidio, i) => (
+    <span key={q.pedidoId}>
+      {i > 0 && ' · '}
+      <Typography.Link onClick={(e) => { e.stopPropagation(); navigate(`/pedidos/${q.pedidoId}`); }}>
+        {q.clienteNombre}
+      </Typography.Link>{' '}
+      {q.bultos > 0 ? formatearCantidad(q.bultos, q.unidades) : `${q.unidades} u.`}
+    </span>
+  ));
   const abiertos = filas
     .filter((f) => f.faltanParaCerrar > 0)
     .sort((a, b) => a.faltanParaCerrar - b.faltanParaCerrar || a.nombre.localeCompare(b.nombre));
@@ -34,6 +46,7 @@ export function BultosAbiertos({ filas, cargando, titulo, onCompletar }: Props) 
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {[f.presentacion, f.proveedorNombre, `bulto x ${f.unidadesPorBulto}`].filter(Boolean).join(' · ')}
           </Typography.Text>
+          {f.quienes?.length > 0 && <div style={{ fontSize: 12 }}>Pidieron: {quienes(f)}</div>}
         </>
       ),
     },
@@ -77,7 +90,8 @@ export function BultosAbiertos({ filas, cargando, titulo, onCompletar }: Props) 
             <ItemMovil key={f.itemListaId} titulo={f.nombre}
               detalle={<>{[f.presentacion, f.proveedorNombre, `bulto x ${f.unidadesPorBulto}`].filter(Boolean).join(' · ')}<br />
                 Pedido {f.unidadesPedidas} u. en {f.cantidadPedidos} {f.cantidadPedidos === 1 ? 'pedido' : 'pedidos'} ·{' '}
-                <Typography.Text type="warning">faltan {f.faltanParaCerrar} u.</Typography.Text></>}
+                <Typography.Text type="warning">faltan {f.faltanParaCerrar} u.</Typography.Text>
+                {f.quienes?.length > 0 && <><br />Pidieron: {quienes(f)}</>}</>}
               accion={onCompletar && (f.pedidosCerrados ? <Tag>Cerrado</Tag>
                 : <Button icon={<PlusOutlined />} onClick={() => onCompletar(f)}>{f.faltanParaCerrar}</Button>)} />
           ))

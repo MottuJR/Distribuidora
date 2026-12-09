@@ -24,22 +24,25 @@ public record PedidoResponse(
         long cantidadItems,
         List<ItemPedidoResponse> items,
         /** Lo que no vino del mayorista y se le sacó (solo en el detalle). */
-        List<FaltanteResponse> faltantes
+        List<FaltanteResponse> faltantes,
+        /** Lo que se rompió en el reparto y se le sacó (solo en el detalle). */
+        List<RoturaResponse> roturas
 ) {
 
     public static PedidoResponse resumen(Pedido p, long cantidadItems, BigDecimal costoTotal) {
         return new PedidoResponse(p.getId(), p.getCliente().getId(), p.getCliente().getNombre(), p.getVendedor().getId(),
                 p.getVendedor().getNombre(), p.getEstado(), p.getFecha(), p.getFechaEntrega(), p.getObservaciones(),
-                p.getTotal(), costoTotal, cantidadItems, List.of(), List.of());
+                p.getTotal(), costoTotal, cantidadItems, List.of(), List.of(), List.of());
     }
 
     public static PedidoResponse detalle(Pedido p) {
-        return detalle(p, List.of());
+        return detalle(p, List.of(), List.of());
     }
 
-    public static PedidoResponse detalle(Pedido p, List<FaltanteResponse> faltantes) {
+    public static PedidoResponse detalle(Pedido p, List<FaltanteResponse> faltantes, List<RoturaResponse> roturas) {
         return new PedidoResponse(p.getId(), p.getCliente().getId(), p.getCliente().getNombre(), p.getVendedor().getId(),
                 p.getVendedor().getNombre(), p.getEstado(), p.getFecha(), p.getFechaEntrega(), p.getObservaciones(),
-                p.getTotal(), null, p.getItems().size(), p.getItems().stream().map(ItemPedidoResponse::from).toList(), faltantes);
+                p.getTotal(), null, p.getItems().size(), p.getItems().stream().map(ItemPedidoResponse::from).toList(), faltantes,
+                roturas);
     }
 }

@@ -19,10 +19,15 @@ export async function actualizarCliente(id: number, payload: ClientePayload): Pr
   return (await apiClient.put<Cliente>(`/api/clientes/${id}`, payload)).data;
 }
 
-/** Margen especial de un cliente para todo lo de un proveedor (pisa el del producto, la categoría y el general). */
+/**
+ * Margen especial de un cliente para todo lo de un proveedor o para una categoría (uno de los dos). Pisa el del
+ * producto, la categoría y el general; si un producto cae en los dos, gana el de la categoría.
+ */
 export interface MargenCliente {
-  proveedorId: number;
+  proveedorId: number | null;
   proveedorNombre?: string | null;
+  categoriaId: number | null;
+  categoriaNombre?: string | null;
   margenPorcentaje: number;
 }
 

@@ -29,7 +29,8 @@ export function ConfirmarListaPage() {
   const [soloAConfirmar, setSoloAConfirmar] = useState(true);
   const [busqueda, setBusqueda] = useState('');
   const [rubro, setRubro] = useState<string>();
-  const [guardando, setGuardando] = useState(false);
+  // Qué se está guardando: 'todos', 'cambiados' o el id de un producto.
+  const [guardando, setGuardando] = useState<'todos' | 'cambiados' | number | null>(null);
 
   useEffect(() => {
     listarListas().then((ls) => setLista(ls.find((l) => l.id === listaId) ?? null)).catch(() => undefined);
@@ -62,17 +63,25 @@ export function ConfirmarListaPage() {
     return deLaLista.filter((i) => ids.has(i.itemId));
   }, [cambios, filas, deLaLista]);
 
-  async function guardar() {
-    setGuardando(true);
+  const cambiados = deLaLista.filter((i) => cambios.has(i.itemId));
+
+  /** Confirma solo esos productos; los demás cambios quedan en pantalla sin guardar. */
+  async function guardar(lista: ItemLista[], cual: 'todos' | 'cambiados' | number) {
+    if (lista.length === 0) return;
+    setGuardando(cual);
     try {
-      const datos: FormatoItem[] = aGuardar.map((i) => ({ itemId: i.itemId, ...formato(i) }));
+      const datos: FormatoItem[] = lista.map((i) => ({ itemId: i.itemId, ...formato(i) }));
       setItems(await confirmarFormato(listaId, datos));
-      setCambios(new Map());
-      message.success(`${datos.length} productos confirmados`);
+      setCambios((m) => {
+        const quedan = new Map(m);
+        for (const d of datos) quedan.delete(d.itemId);
+        return quedan;
+      });
+      message.success(datos.length === 1 ? `${lista[0].nombre} confirmado` : `${datos.length} productos confirmados`);
     } catch (err) {
       message.error(mensajeDeError(err, 'No se pudo guardar'));
     } finally {
-      setGuardando(false);
+      setGuardando(null);
     }
   }
 
@@ -98,8 +107,18 @@ export function ConfirmarListaPage() {
       </span>
     );
   };
+  // Lo que falta confirmar o se cambió se confirma de a uno con su botón.
   const estado = (i: ItemLista) =>
-    i.aConfirmar ? <Tag color="orange">A confirmar</Tag> : cambios.has(i.itemId) ? <Tag color="blue">Cambiado</Tag> : <Tag color="green">Confirmado</Tag>;
+    i.aConfirmar || cambios.has(i.itemId) ? (
+      <Flex vertical gap={4} align="start">
+        {i.aConfirmar ? <Tag color="orange">A confirmar</Tag> : <Tag color="blue">Cambiado</Tag>}
+        <Button size="small" type={cambios.has(i.itemId) ? 'primary' : 'default'} icon={<CheckOutlined />}
+          loading={guardando === i.itemId} disabled={guardando != null && guardando !== i.itemId}
+          onClick={() => guardar([i], i.itemId)}>
+          Confirmar
+        </Button>
+      </Flex>
+    ) : <Tag color="green">Confirmado</Tag>;
 
   const columnas: ColumnsType<ItemLista> = [
     {
@@ -116,7 +135,7 @@ export function ConfirmarListaPage() {
     { title: 'U. por caja', width: 100, render: (_, i) => unidades(i) },
     { title: 'El precio es', width: 190, render: (_, i) => precioEs(i) },
     { title: 'Costo', render: (_, i) => resultado(i) },
-    { title: '', width: 110, render: (_, i) => estado(i) },
+    { title: '', width: 130, render: (_, i) => estado(i) },
   ];
 
   return (
@@ -127,7 +146,9 @@ export function ConfirmarListaPage() {
           <Typography.Paragraph type="secondary">
             Esta lista no dice cuántas unidades trae cada caja, y el precio a veces es por unidad y a veces por caja. El sistema lo
             adivinó desde la descripción: revisalo una vez y queda guardado. Las próximas semanas solo vas a revisar los productos
-            nuevos. Los productos a confirmar <b>no se ofrecen a los clientes</b> hasta confirmarlos.
+            nuevos. Los productos a confirmar <b>no se ofrecen a los clientes</b> hasta confirmarlos. Podés confirmar de a uno
+            (botón <b>Confirmar</b> de cada producto), solo los que cambiaste, o todos los que se ven. Si te equivocaste en uno ya
+            confirmado, destildá "Solo los que faltan confirmar", corregilo y confirmalo: los pedidos pendientes con ese producto se corrigen solos.
           </Typography.Paragraph>
           {pendientes === 0 ? (
             <Alert type="success" showIcon title="Todos los productos están confirmados" />
@@ -148,11 +169,17 @@ export function ConfirmarListaPage() {
             <Checkbox checked={soloAConfirmar} onChange={(e) => setSoloAConfirmar(e.target.checked)}>Solo los que faltan confirmar</Checkbox>
           </Flex>
           <Flex gap={8} wrap style={{ marginBottom: 12 }}>
-            <Popconfirm title={`¿Guardar ${aGuardar.length} productos?`}
+            <Button type="primary" icon={<CheckOutlined />} loading={guardando === 'cambiados'}
+              disabled={cambiados.length === 0 || (guardando != null && guardando !== 'cambiados')}
+              onClick={() => guardar(cambiados, 'cambiados')}>
+              Confirmar los cambiados ({cambiados.length})
+            </Button>
+            <Popconfirm title={`¿Confirmar ${aGuardar.length} productos?`}
               description="Los que faltaban confirmar pasan a venderse con lo que se ve en pantalla."
-              okText="Guardar" cancelText="Volver" disabled={aGuardar.length === 0} onConfirm={guardar}>
-              <Button type="primary" icon={<CheckOutlined />} loading={guardando} disabled={aGuardar.length === 0}>
-                Confirmar los que se ven ({aGuardar.length})
+              okText="Confirmar" cancelText="Volver" disabled={aGuardar.length === 0} onConfirm={() => guardar(aGuardar, 'todos')}>
+              <Button icon={<CheckOutlined />} loading={guardando === 'todos'}
+                disabled={aGuardar.length === 0 || (guardando != null && guardando !== 'todos')}>
+                Confirmar todos los que se ven ({aGuardar.length})
               </Button>
             </Popconfirm>
             {cambios.size > 0 && <Button onClick={() => setCambios(new Map())}>Deshacer cambios</Button>}

@@ -91,3 +91,19 @@ export async function verRemito(id: number): Promise<void> {
   else window.location.href = url;
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
+
+// ---------------------------------------------------------------- Compra para el depósito
+
+/** Compra de productos cargados a mano (no de la lista de la semana): todo lo que llega va al depósito. */
+export async function nuevaCompraDeposito(proveedorId: number): Promise<Compra> {
+  return (await apiClient.post<Compra>('/api/compras/deposito', { proveedorId })).data;
+}
+
+/** Agrega el producto o le cambia bultos, unidades y costo por unidad (null = el del producto). */
+export async function guardarProductoDeposito(id: number, item: { productoId: number; bultos: number; unidades?: number; costoUnitario?: number | null }): Promise<Compra> {
+  return (await apiClient.put<Compra>(`/api/compras/${id}/deposito/productos`, item)).data;
+}
+
+export async function quitarProductoDeposito(id: number, itemListaId: number): Promise<Compra> {
+  return (await apiClient.delete<Compra>(`/api/compras/${id}/deposito/productos/${itemListaId}`)).data;
+}

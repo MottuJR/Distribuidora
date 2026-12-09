@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { InputRef } from 'antd';
 import {
-  Alert, Button, Card, Empty, Flex, Input, InputNumber, Modal, Popconfirm, Select, Space, Spin, Table, Tag, Typography, message,
+  Alert, Button, Card, Empty, Flex, Input, InputNumber, Modal, Popconfirm, Select, Space, Spin, Table, Tag, Tooltip, Typography, message,
 } from 'antd';
-import { DeleteOutlined, FileTextOutlined, InboxOutlined, PlusOutlined, SearchOutlined, SyncOutlined } from '@ant-design/icons';
+import { DeleteOutlined, FileExcelOutlined, FileTextOutlined, InboxOutlined, PlusOutlined, SearchOutlined, SyncOutlined, WarningOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
 import { catalogoDeLaSemana } from '../api/listas';
 import { listarClientes } from '../api/clientes';
-import { actualizarPedido, bultosDeLaSemana, crearPedido, obtenerPedido, preciosActuales } from '../api/pedidos';
+import { actualizarPedido, bultosDeLaSemana, crearPedido, deshacerRotura, obtenerPedido, preciosActuales } from '../api/pedidos';
+import { RoturaModal, type LineaRota } from '../components/RoturaModal';
+import { PrecioEspecial } from '../components/PrecioEspecial';
+import { precioFinal } from '../utils/precio';
+import { NotaCreditoModal } from '../components/NotaCreditoModal';
 import { stockDisponible } from '../api/stock';
 import { BultosAbiertos } from '../components/BultosAbiertos';
 import { ItemMovil } from '../components/ItemMovil';
@@ -29,10 +33,19 @@ interface Linea {
   presentacion: string | null;
   proveedorNombre: string;
   unidadesPorBulto: number;
+  /** El que se cobra: (precioManual o precioLista) menos el descuento. */
   precioUnitario: number;
   bultos: number;
   unidades: number;
+  /** Precio del sistema; el dueño puede poner uno propio y/o un descuento en %, solo para este pedido. */
+  precioLista: number;
+  precioManual: number | null;
+  descuento: number;
 }
+
+/** La línea con otro precio de lista (cliente nuevo, recalcular): conserva el precio propio y el descuento. */
+const conPrecioLista = (l: Linea, precioLista: number): Linea =>
+  ({ ...l, precioLista, precioUnitario: precioFinal(precioLista, l.precioManual, l.descuento) });
 
 const MAX_RESULTADOS = 20;
 
@@ -69,6 +82,9 @@ function lineasDe(p: Pedido): Linea[] {
     precioUnitario: i.precioUnitario,
     bultos: i.bultos,
     unidades: i.unidades,
+    precioLista: i.precioLista,
+    precioManual: i.precioManual,
+    descuento: i.descuentoPorcentaje,
   }));
 }
 
@@ -111,7 +127,15 @@ export function PedidoFormPage() {
   // "Recalcular precios" (dueño): los precios de hoy se guardan junto con el pedido.
   const [recalcularAlGuardar, setRecalcularAlGuardar] = useState(false);
 
+  // Precio propio y descuento por línea: solo el dueño.
+  const esDueno = hasRole('DUENO');
   const editable = hasRole('DUENO', 'VENDEDOR') && (!pedido || pedido.estado === 'PENDIENTE');
+  // "Se rompió en el reparto" se guarda en el momento: solo sobre lo ya guardado y sin cambios a medio cargar.
+  const [rompiendo, setRompiendo] = useState<LineaRota | null>(null);
+  // Lo que se devolvió o vino mal después de entregar: nota de crédito (por ahora solo el dueño).
+  const [haciendoNota, setHaciendoNota] = useState(false);
+  const hayCambios = !pedido || recalcularAlGuardar || clienteId !== pedido.clienteId
+    || observaciones !== (pedido.observaciones ?? '') || JSON.stringify(lineas) !== JSON.stringify(lineasDe(pedido));
 
   // Lo pedido en la semana por todos los clientes (ya guardado), para los bultos abiertos.
   const [bultosGuardados, setBultosGuardados] = useState<BultoConsolidado[]>([]);
@@ -142,7 +166,9 @@ export function PedidoFormPage() {
         if (borrador && (!p || p.estado === 'PENDIENTE')) {
           setClienteId(borrador.clienteId);
           setObservaciones(borrador.observaciones);
-          setLineas(borrador.lineas);
+          // Un borrador de antes del precio especial no trae esos campos.
+          setLineas(borrador.lineas.map((l) => ({ ...l, precioLista: l.precioLista ?? l.precioUnitario,
+            precioManual: l.precioManual ?? null, descuento: l.descuento ?? 0 })));
           setRecalcularAlGuardar(!!borrador.recalcularPrecios);
           message.info('Se recuperó el pedido que estabas cargando');
         }
@@ -169,7 +195,7 @@ export function PedidoFormPage() {
           const precio = l.itemListaId != null
             ? items.find((i) => i.itemId === l.itemListaId)?.precioUnitario
             : st.find((x) => x.productoId === l.productoStockId)?.precioUnitario;
-          return precio != null && precio !== l.precioUnitario ? { ...l, precioUnitario: precio } : l;
+          return precio != null && precio !== l.precioLista ? conPrecioLista(l, precio) : l;
         }));
       })
       .catch(() => undefined);
@@ -178,12 +204,43 @@ export function PedidoFormPage() {
 
   useEffect(() => {
     if (!borradorListo) return;
-    if (!clienteId && !observaciones && lineas.length === 0) {
+    if ((!clienteId && !observaciones && lineas.length === 0) || (pedido && !hayCambios)) {
       localStorage.removeItem(claveBorrador);
     } else {
       localStorage.setItem(claveBorrador, JSON.stringify({ clienteId, observaciones, lineas, recalcularPrecios: recalcularAlGuardar }));
     }
-  }, [borradorListo, claveBorrador, clienteId, observaciones, lineas, recalcularAlGuardar]);
+  }, [borradorListo, claveBorrador, clienteId, observaciones, lineas, recalcularAlGuardar, pedido, hayCambios]);
+
+  function abrirRotura(l: Linea) {
+    if (hayCambios) {
+      message.warning('Primero guardá los cambios del pedido');
+      return;
+    }
+    setRompiendo({ clave: l.clave, descripcion: l.descripcion, total: l.bultos * l.unidadesPorBulto + l.unidades,
+      precioUnitario: l.precioUnitario });
+  }
+
+  function alCambiarElPedido(p: Pedido) {
+    setPedido(p);
+    setLineas(lineasDe(p));
+  }
+
+  async function deshacer(roturaId: number) {
+    try {
+      alCambiarElPedido(await deshacerRotura(roturaId));
+      message.success('Las unidades volvieron al pedido');
+    } catch (err) {
+      message.error(mensajeDeError(err, 'No se pudo deshacer'));
+    }
+  }
+
+  // Solo sobre un pedido ya guardado: lo que se rompió en el reparto se saca en el momento.
+  const botonRotura = (l: Linea) => pedido?.estado === 'PENDIENTE' && editable
+    && pedido.items.some((i) => (i.desdeStock ? claveStock(i.productoId) : claveLista(i.itemListaId!)) === l.clave) && (
+    <Tooltip title="Se rompió en el reparto">
+      <Button type="text" icon={<WarningOutlined />} onClick={() => abrirRotura(l)} />
+    </Tooltip>
+  );
 
   function volver() {
     localStorage.removeItem(claveBorrador);
@@ -247,6 +304,9 @@ export function PedidoFormPage() {
       precioUnitario: s.precioUnitario,
       bultos: 0,
       unidades: 0,
+      precioLista: s.precioUnitario,
+      precioManual: null,
+      descuento: 0,
     });
   }
 
@@ -262,6 +322,9 @@ export function PedidoFormPage() {
       precioUnitario: item.precioUnitario,
       bultos: 0,
       unidades: 0,
+      precioLista: item.precioUnitario,
+      precioManual: null,
+      descuento: 0,
     });
   }
 
@@ -284,6 +347,11 @@ export function PedidoFormPage() {
     message.success(`${linea.descripcion}: ${cantidadAgregando} u. agregadas`);
     // Para seguir cargando: la búsqueda queda seleccionada, se escribe encima el próximo producto.
     if (linea.itemListaId != null && !esCelular) setTimeout(() => busquedaRef.current?.select(), 300);
+  }
+
+  function cambiarPrecio(clave: string, precioManual: number | null, descuento: number) {
+    setLineas((ls) => ls.map((l) => (l.clave === clave
+      ? { ...l, precioManual, descuento, precioUnitario: precioFinal(l.precioLista, precioManual, descuento) } : l)));
   }
 
   function cambiar(clave: string, campo: 'bultos' | 'unidades', valor: number | null) {
@@ -315,7 +383,7 @@ export function PedidoFormPage() {
         porItem.set(l.itemListaId, {
           itemListaId: l.itemListaId, productoId: 0, nombre: l.descripcion, presentacion: l.presentacion,
           proveedorNombre: l.proveedorNombre, unidadesPorBulto: l.unidadesPorBulto, unidadesPedidas: cantidad(l),
-          bultosCompletos: 0, unidadesSueltas: 0, faltanParaCerrar: 0, cantidadPedidos: 1, pedidosCerrados: false,
+          bultosCompletos: 0, unidadesSueltas: 0, faltanParaCerrar: 0, cantidadPedidos: 1, pedidosCerrados: false, quienes: [],
         });
       }
     }
@@ -352,6 +420,9 @@ export function PedidoFormPage() {
         precioUnitario: item.precioUnitario,
         bultos: 0,
         unidades: fila.faltanParaCerrar,
+        precioLista: item.precioUnitario,
+        precioManual: null,
+        descuento: 0,
       }]);
     }
     message.success(`Agregadas ${fila.faltanParaCerrar} u. de ${fila.nombre}: bulto completo`);
@@ -366,7 +437,7 @@ export function PedidoFormPage() {
     setRecalculando(true);
     try {
       const precios = new Map((await preciosActuales(pedidoId)).map((p) => [p.clave, p.precioUnitario]));
-      const nuevas = lineas.map((l) => (precios.has(l.clave) ? { ...l, precioUnitario: precios.get(l.clave)! } : l));
+      const nuevas = lineas.map((l) => (precios.has(l.clave) ? conPrecioLista(l, precios.get(l.clave)!) : l));
       const nuevoTotal = nuevas.reduce((s, l) => s + cantidad(l) * l.precioUnitario, 0);
       setLineas(nuevas);
       setRecalcularAlGuardar(true);
@@ -402,6 +473,8 @@ export function PedidoFormPage() {
       recalcularPrecios: recalcularAlGuardar || undefined,
       items: lineas.map((l) => ({
         itemListaId: l.itemListaId, productoStockId: l.productoStockId, bultos: l.bultos, unidades: l.unidades,
+        // Solo el dueño pone precio propio o descuento (de otro usuario el backend lo ignora).
+        ...(esDueno ? { precioUnitario: l.precioManual, descuentoPorcentaje: l.descuento } : {}),
       })),
     };
     try {
@@ -510,14 +583,25 @@ export function PedidoFormPage() {
       width: 80,
       render: (_, l) => (cantidad(l) === 0 ? <Typography.Text type="danger">0</Typography.Text> : cantidad(l)),
     },
-    { title: 'Precio unidad', dataIndex: 'precioUnitario', align: 'right', render: formatearPesos },
+    {
+      title: esDueno && editable ? 'Precio unidad y desc.' : 'Precio unidad',
+      align: 'right',
+      width: esDueno && editable ? 270 : undefined,
+      render: (_, l) => (esDueno && editable
+        ? <PrecioEspecial precioLista={l.precioLista} precioManual={l.precioManual} descuento={l.descuento}
+            onChange={(m, d) => cambiarPrecio(l.clave, m, d)} />
+        : <>{formatearPesos(l.precioUnitario)}{(l.precioManual != null || l.descuento > 0) && <div><Tag color="gold">Precio especial</Tag></div>}</>),
+    },
     { title: 'Subtotal', align: 'right', render: (_, l) => formatearPesos(cantidad(l) * l.precioUnitario) },
     {
-      width: 50,
+      width: 90,
       render: (_, l) =>
         editable && (
-          <Button type="text" danger icon={<DeleteOutlined />}
-            onClick={() => setLineas((ls) => ls.filter((x) => x.clave !== l.clave))} />
+          <Flex>
+            {botonRotura(l)}
+            <Button type="text" danger icon={<DeleteOutlined />}
+              onClick={() => setLineas((ls) => ls.filter((x) => x.clave !== l.clave))} />
+          </Flex>
         ),
     },
   ];
@@ -558,8 +642,11 @@ export function PedidoFormPage() {
         <ItemMovil key={l.clave} titulo={l.descripcion}
           detalle={detalleDe(l.presentacion, l.proveedorNombre, l.unidadesPorBulto)}
           accion={editable && (
-            <Button type="text" danger icon={<DeleteOutlined />}
-              onClick={() => setLineas((ls) => ls.filter((x) => x.clave !== l.clave))} />
+            <Flex>
+              {botonRotura(l)}
+              <Button type="text" danger icon={<DeleteOutlined />}
+                onClick={() => setLineas((ls) => ls.filter((x) => x.clave !== l.clave))} />
+            </Flex>
           )}>
           {l.productoStockId != null ? (
             <div style={{ fontSize: 12 }}>
@@ -577,6 +664,13 @@ export function PedidoFormPage() {
             <InputNumber mode="spinner" min={0} precision={0} inputMode="numeric" value={l.unidades} disabled={!editable}
               prefix="Unid." style={{ width: 150 }} onChange={(v) => cambiar(l.clave, 'unidades', v)} />
           </Flex>
+          {esDueno && editable && (
+            <Flex justify="start" style={{ marginTop: 8 }}>
+              <PrecioEspecial precioLista={l.precioLista} precioManual={l.precioManual} descuento={l.descuento}
+                onChange={(m, d) => cambiarPrecio(l.clave, m, d)} />
+            </Flex>
+          )}
+          {!(esDueno && editable) && (l.precioManual != null || l.descuento > 0) && <Tag color="gold" style={{ marginTop: 6 }}>Precio especial</Tag>}
           <Flex justify="space-between" style={{ marginTop: 6 }}>
             <Typography.Text type={cantidad(l) === 0 ? 'danger' : 'secondary'}>
               {cantidad(l)} u. × {formatearPesos(l.precioUnitario)}
@@ -599,8 +693,13 @@ export function PedidoFormPage() {
           title={pedido ? `Pedido N° ${pedido.id}` : 'Nuevo pedido'}
           extra={
             pedido && (
-              <Space>
+              <Space wrap>
                 <Tag color={ESTADOS_PEDIDO[pedido.estado].color}>{ESTADOS_PEDIDO[pedido.estado].label}</Tag>
+                {hasRole('DUENO') && pedido.estado === 'ENTREGADO' && (
+                  <Button icon={<FileExcelOutlined />} onClick={() => setHaciendoNota(true)}>
+                    {esCelular ? 'N. crédito' : 'Nota de crédito'}
+                  </Button>
+                )}
                 <Button icon={<FileTextOutlined />} onClick={() => window.open(`/pedidos/${pedido.id}/remito`, '_blank')}>
                   Remito
                 </Button>
@@ -622,6 +721,26 @@ export function PedidoFormPage() {
             <Alert type="warning" showIcon style={{ marginTop: 12 }}
               title="El proveedor no entregó todo: se sacó del pedido"
               description={pedido.faltantes.map((f) => `${f.descripcion} × ${f.unidades} u. (−${formatearPesos(f.subtotal)})`).join(' · ')} />
+          )}
+          {pedido && (pedido.roturas ?? []).length > 0 && (
+            <Alert type="error" showIcon style={{ marginTop: 12 }}
+              title="Se rompió en el reparto: se sacó del pedido"
+              description={(
+                <Flex vertical gap={4}>
+                  {pedido.roturas.map((r) => (
+                    <div key={r.id}>
+                      {r.descripcion} × {r.unidades} u. (−{formatearPesos(r.subtotal)}){r.costoTotal != null && ` · pérdida ${formatearPesos(r.costoTotal)}`}
+                      <Typography.Text type="secondary"> · {r.motivo}{r.usuarioNombre && ` · ${r.usuarioNombre}`}</Typography.Text>
+                      {hasRole('DUENO') && pedido.estado === 'PENDIENTE' && (
+                        <Popconfirm title="¿Fue un error? Las unidades vuelven al pedido" okText="Deshacer" cancelText="No"
+                          onConfirm={() => deshacer(r.id)}>
+                          <Button type="link" size="small">Deshacer</Button>
+                        </Popconfirm>
+                      )}
+                    </div>
+                  ))}
+                </Flex>
+              )} />
           )}
         </Card>
 
@@ -719,6 +838,15 @@ export function PedidoFormPage() {
                     value={cantUnidades} onChange={setCantUnidades} onPressEnter={confirmarAgregar} />
                 </Flex>
               </Flex>
+              {esDueno && (
+                <Flex vertical gap={4}>
+                  <span>Precio por unidad y descuento (solo este pedido)</span>
+                  <PrecioEspecial size="large" precioLista={agregando.precioLista} precioManual={agregando.precioManual}
+                    descuento={agregando.descuento}
+                    onChange={(m, d) => setAgregando({ ...agregando, precioManual: m, descuento: d,
+                      precioUnitario: precioFinal(agregando.precioLista, m, d) })} />
+                </Flex>
+              )}
               <Flex justify="space-between">
                 <Typography.Text type={maximoAgregando != null && cantidadAgregando > maximoAgregando ? 'danger' : 'secondary'}>
                   {cantidadAgregando} u. × {formatearPesos(agregando.precioUnitario)}
@@ -731,7 +859,7 @@ export function PedidoFormPage() {
                     itemListaId: agregando.itemListaId, productoId: 0, nombre: agregando.descripcion,
                     presentacion: agregando.presentacion, proveedorNombre: agregando.proveedorNombre,
                     unidadesPorBulto: agregando.unidadesPorBulto, unidadesPedidas: 0, bultosCompletos: 0,
-                    unidadesSueltas: 0, faltanParaCerrar: 0, cantidadPedidos: 0, pedidosCerrados: false,
+                    unidadesSueltas: 0, faltanParaCerrar: 0, cantidadPedidos: 0, pedidosCerrados: false, quienes: [],
                   }),
                   unidadesPedidas: (bultosConEstePedido.get(agregando.itemListaId)?.unidadesPedidas ?? 0) + cantidadAgregando,
                 })} />
@@ -757,6 +885,18 @@ export function PedidoFormPage() {
           </>
         )}
       </Flex>
+      {pedido && (
+        <RoturaModal pedidoId={pedido.id} linea={rompiendo} onCerrar={() => setRompiendo(null)}
+          onRegistrado={(p) => { setRompiendo(null); alCambiarElPedido(p); }} />
+      )}
+      {pedido && hasRole('DUENO') && pedido.estado === 'ENTREGADO' && (
+        <NotaCreditoModal open={haciendoNota} clienteId={pedido.clienteId} clienteNombre={pedido.clienteNombre}
+          pedidoId={pedido.id} onCerrar={() => setHaciendoNota(false)}
+          onCreada={(nota) => {
+            setHaciendoNota(false);
+            window.open(`/notas-credito/${nota.id}`, '_blank');
+          }} />
+      )}
     </AppLayout>
   );
 }

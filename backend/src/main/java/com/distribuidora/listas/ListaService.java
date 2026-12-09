@@ -1,5 +1,6 @@
 package com.distribuidora.listas;
 
+import com.distribuidora.catalogo.MargenesCliente;
 import com.distribuidora.catalogo.FilaLista;
 import com.distribuidora.catalogo.PrecioService;
 import com.distribuidora.catalogo.PrecioVenta;
@@ -10,6 +11,7 @@ import com.distribuidora.core.auditoria.AccionAuditoria;
 import com.distribuidora.core.auditoria.AuditoriaService;
 import com.distribuidora.core.exception.ConflictoException;
 import com.distribuidora.core.exception.RecursoNoEncontradoException;
+import com.distribuidora.core.usuario.Usuario;
 import com.distribuidora.core.usuario.UsuarioRepository;
 import com.distribuidora.listas.dto.FilaPrevia;
 import com.distribuidora.listas.dto.FormatoRequest;
@@ -221,11 +223,7 @@ public class ListaService {
                 throw new com.distribuidora.core.exception.ValidacionNegocioException(
                         "Solo se confirma en listas cargadas en PDF: " + item.getDescripcion());
             }
-            boolean cambia = item.getUnidadesPorBulto() != r.unidadesPorBulto()
-                    || !Boolean.valueOf(r.precioPorBulto()).equals(item.getPrecioPorBulto());
-            if (cambia && itemRepository.tienePedidos(item.getId())) {
-                throw new ConflictoException(item.getDescripcion() + " ya está en pedidos: no se puede cambiar el bulto ni el precio");
-            }
+            // Si ya está en pedidos, CorreccionFormatoService después corrige esos pedidos.
             item.confirmarFormato(r.unidadesPorBulto(), r.precioPorBulto());
             Producto p = item.getProducto();
             p.setPrecioPorBulto(r.precioPorBulto());
@@ -238,6 +236,19 @@ public class ListaService {
         auditoriaService.registrar(emailUsuario, "Lista", listaId, AccionAuditoria.ACTUALIZAR,
                 "Lista de " + lista.getProveedor().getNombre() + ": " + cambiados + " productos confirmados (bulto y precio)");
         return items(listaId);
+    }
+
+    /** El dueño corrigió el costo del producto: los renglones de las listas vigentes pasan a ese costo. */
+    @Transactional
+    public void cambiarCostoVigente(Long productoId, BigDecimal costoUnitario) {
+        itemRepository.findVigentesDeProductos(List.of(productoId)).forEach(i -> i.cambiarCosto(costoUnitario));
+    }
+
+    /** El renglón de la lista vigente en PDF de un producto (el que tiene precio por unidad o por caja). */
+    @Transactional(readOnly = true)
+    public Optional<ItemLista> itemPdfVigente(Long productoId) {
+        return itemRepository.findVigentesDeProductos(List.of(productoId)).stream()
+                .filter(i -> i.getPrecioLista() != null).findFirst();
     }
 
     // --- Para el módulo de compras ---
@@ -264,9 +275,47 @@ public class ListaService {
         return archivoRepository.findById(listaId).filter(a -> !LectorListaPdf.esPdf(a.getDatos()));
     }
 
+    // --- Compra para el depósito ---
+
+    @Transactional
+    public ListaProveedor nuevaParaDeposito(Proveedor proveedor, Usuario usuario) {
+        return listaRepository.save(ListaProveedor.paraDeposito(proveedor, usuario));
+    }
+
+    /** Agrega el producto a la lista de una compra para el depósito (o le cambia el costo si ya estaba). */
+    @Transactional
+    public ItemLista itemDeposito(ListaProveedor lista, Producto producto, BigDecimal costoUnitario) {
+        ItemLista item = itemRepository.findByListaId(lista.getId()).stream()
+                .filter(i -> i.getProducto().getId().equals(producto.getId())).findFirst().orElse(null);
+        if (item == null) {
+            item = itemRepository.save(new ItemLista(lista, producto, new FilaLista(producto.getRubro(), 0, producto.getCodigoBarras(),
+                    producto.getNombre(), producto.getPresentacion(), producto.getUnidadesPorBulto(), costoUnitario)));
+        } else {
+            item.cambiarCosto(costoUnitario);
+        }
+        return item;
+    }
+
+    @Transactional
+    public void borrarItem(ItemLista item) {
+        itemRepository.delete(item);
+    }
+
+    @Transactional
+    public void borrarListaDeposito(ListaProveedor lista) {
+        if (lista.getEstado() != EstadoLista.DEPOSITO) {
+            throw new ConflictoException("Solo se borran las listas de compras para el depósito");
+        }
+        itemRepository.deleteAll(itemRepository.findByListaId(lista.getId()));
+        listaRepository.delete(lista);
+    }
+
     @Transactional
     public ListaResponse retirar(Long listaId, String emailUsuario) {
         ListaProveedor lista = obtener(listaId);
+        if (lista.getEstado() == EstadoLista.DEPOSITO) {
+            throw new ConflictoException("Es la lista de una compra para el depósito");
+        }
         if (lista.getEstado() == EstadoLista.RETIRADA) {
             throw new ConflictoException("La lista ya estaba retirada");
         }
@@ -283,6 +332,7 @@ public class ListaService {
             cantidades.put((Long) fila[0], new long[]{((Number) fila[1]).longValue(), ((Number) fila[2]).longValue()});
         }
         return listaRepository.findAllConProveedor().stream()
+                .filter(l -> l.getEstado() != EstadoLista.DEPOSITO)
                 .map(l -> {
                     long[] c = cantidades.getOrDefault(l.getId(), new long[2]);
                     return ListaResponse.from(l, c[0], c[1]);
@@ -308,12 +358,12 @@ public class ListaService {
      */
     @Transactional(readOnly = true)
     public List<ItemListaResponse> catalogoDeLaSemana(boolean incluirCostos) {
-        return catalogoDeLaSemana(incluirCostos, Map.of());
+        return catalogoDeLaSemana(incluirCostos, MargenesCliente.NINGUNO);
     }
 
-    /** margenesCliente: proveedorId → margen especial del cliente al que se le toma el pedido. */
+    /** margenesCliente: los márgenes especiales del cliente al que se le toma el pedido. */
     @Transactional(readOnly = true)
-    public List<ItemListaResponse> catalogoDeLaSemana(boolean incluirCostos, Map<Long, BigDecimal> margenesCliente) {
+    public List<ItemListaResponse> catalogoDeLaSemana(boolean incluirCostos, MargenesCliente margenesCliente) {
         List<ItemLista> vigentes = itemRepository.findVigentes().stream().filter(i -> !i.isAConfirmar()).toList();
         Map<String, List<ItemLista>> porCodigo = vigentesPorCodigo(vigentes);
         BigDecimal margenGeneral = configuracionService.margenGeneral();
@@ -329,12 +379,12 @@ public class ListaService {
      */
     @Transactional(readOnly = true)
     public Map<Long, Oferta> ofertas(java.util.Collection<Long> itemListaIds) {
-        return ofertas(itemListaIds, Map.of());
+        return ofertas(itemListaIds, MargenesCliente.NINGUNO);
     }
 
     /** Igual, con los márgenes especiales del cliente del pedido (proveedorId → margen). */
     @Transactional(readOnly = true)
-    public Map<Long, Oferta> ofertas(java.util.Collection<Long> itemListaIds, Map<Long, BigDecimal> margenesCliente) {
+    public Map<Long, Oferta> ofertas(java.util.Collection<Long> itemListaIds, MargenesCliente margenesCliente) {
         BigDecimal margenGeneral = configuracionService.margenGeneral();
         Map<Long, Oferta> ofertas = new HashMap<>();
         for (ItemLista item : itemRepository.findConListaYProducto(itemListaIds)) {
@@ -389,11 +439,11 @@ public class ListaService {
 
     private ItemListaResponse response(ItemLista i, Proveedor proveedor, Map<String, List<ItemLista>> vigentesPorCodigo,
                                        BigDecimal margenGeneral, boolean incluirCostos) {
-        return response(i, proveedor, vigentesPorCodigo, margenGeneral, incluirCostos, Map.of());
+        return response(i, proveedor, vigentesPorCodigo, margenGeneral, incluirCostos, MargenesCliente.NINGUNO);
     }
 
     private ItemListaResponse response(ItemLista i, Proveedor proveedor, Map<String, List<ItemLista>> vigentesPorCodigo,
-                                       BigDecimal margenGeneral, boolean incluirCostos, Map<Long, BigDecimal> margenesCliente) {
+                                       BigDecimal margenGeneral, boolean incluirCostos, MargenesCliente margenesCliente) {
         Producto p = i.getProducto();
         List<ItemLista> mismos = vigentesPorCodigo.getOrDefault(p.getCodigoBarras(), List.of());
         BigDecimal mejor = mismos.stream().map(ItemLista::getCostoUnitario).min(BigDecimal::compareTo)

@@ -1,6 +1,12 @@
 package com.distribuidora.compras;
 
+import com.distribuidora.catalogo.Producto;
+import com.distribuidora.catalogo.ProductoService;
 import com.distribuidora.compras.dto.BultosRequest;
+import com.distribuidora.compras.dto.ProductoDepositoRequest;
+import com.distribuidora.core.usuario.Usuario;
+import com.distribuidora.proveedores.Proveedor;
+import com.distribuidora.proveedores.ProveedorService;
 import com.distribuidora.compras.dto.CompraResponse;
 import com.distribuidora.compras.dto.FaltanteRequest;
 import com.distribuidora.compras.dto.RecepcionRequest;
@@ -56,11 +62,15 @@ public class CompraService {
     private final RemitoPdf remitoPdf;
     private final RemitoCompraRepository remitoRepository;
     private final RemitoSinProductoRepository sinProductoRepository;
+    private final ProductoService productoService;
+    private final ProveedorService proveedorService;
 
-    public CompraService(CompraRepository compraRepository, ListaService listaService, PedidoService pedidoService,
+    public CompraService(ProductoService productoService, ProveedorService proveedorService, CompraRepository compraRepository, ListaService listaService, PedidoService pedidoService,
                          ExcelCompra excelCompra, UsuarioRepository usuarioRepository, AuditoriaService auditoriaService,
                          StockService stockService, RemitoPdf remitoPdf, RemitoCompraRepository remitoRepository,
                          RemitoSinProductoRepository sinProductoRepository) {
+        this.productoService = productoService;
+        this.proveedorService = proveedorService;
         this.remitoPdf = remitoPdf;
         this.remitoRepository = remitoRepository;
         this.sinProductoRepository = sinProductoRepository;
@@ -103,7 +113,8 @@ public class CompraService {
                         c.getLista().getId(), c.getEstado(), c.getFecha(),
                         c.getUsuario() != null ? c.getUsuario().getNombre() : null, c.getFechaConfirmada(), false,
                         c.getItems().stream().mapToLong(ItemCompra::getBultos).sum(), null, 0, 0, List.of(), c.getFechaRecibida(),
-                        c.getRemitoNumero(), c.getRemitoTotal(), false, false, null, 0, List.of(), List.of(), c.getProveedor().isVendeSuelto()))
+                        c.getRemitoNumero(), c.getRemitoTotal(), false, false, null, 0, List.of(), List.of(), c.getProveedor().isVendeSuelto(),
+                        esDeposito(c)))
                 .toList();
     }
 
@@ -130,6 +141,82 @@ public class CompraService {
         auditoriaService.registrar(emailUsuario, "Compra", compra.getId(), AccionAuditoria.CREAR,
                 "Cierre de pedidos de " + lista.getProveedor().getNombre() + ": " + compra.getItems().size() + " productos");
         return detalle(compra);
+    }
+
+    // ---------------------------------------------------------------- Compra para el depósito
+
+    /**
+     * Compra al proveedor de productos que no vienen en la lista de la semana (o para tener stock): se
+     * cargan a mano y, al recibirlos, entran todos al depósito. Sigue el mismo camino que las otras compras.
+     */
+    @Transactional
+    public CompraResponse nuevaParaDeposito(Long proveedorId, String emailUsuario) {
+        Proveedor proveedor = proveedorService.obtener(proveedorId);
+        Usuario usuario = usuarioRepository.findByEmail(emailUsuario).orElse(null);
+        Compra compra = compraRepository.save(new Compra(listaService.nuevaParaDeposito(proveedor, usuario), usuario));
+        auditoriaService.registrar(emailUsuario, "Compra", compra.getId(), AccionAuditoria.CREAR,
+                "Compra para el depósito a " + proveedor.getNombre());
+        return detalle(compra);
+    }
+
+    /** Agrega un producto a la compra para el depósito, o le cambia bultos, unidades y costo. */
+    @Transactional
+    public CompraResponse guardarProductoDeposito(Long compraId, ProductoDepositoRequest request, String emailUsuario) {
+        Compra compra = obtener(compraId);
+        exigirBorrador(compra);
+        exigirDeposito(compra);
+        Producto producto = productoService.obtener(request.productoId());
+        if (!producto.getProveedor().getId().equals(compra.getProveedor().getId())) {
+            throw new ValidacionNegocioException(producto.getNombre() + " no es de " + compra.getProveedor().getNombre());
+        }
+        int sueltas = request.unidades() != null ? request.unidades() : 0;
+        if (sueltas > 0 && !compra.getProveedor().isVendeSuelto()) {
+            throw new ValidacionNegocioException(compra.getProveedor().getNombre()
+                    + " vende por bulto cerrado: no se pueden comprar unidades sueltas");
+        }
+        if (request.bultos() == 0 && sueltas == 0) {
+            throw new ValidacionNegocioException("Poné cuántos bultos" + (compra.getProveedor().isVendeSuelto() ? " o unidades" : "") + " comprar");
+        }
+        BigDecimal costo = request.costoUnitario() != null
+                ? request.costoUnitario().setScale(4, RoundingMode.HALF_UP) : producto.getCostoUnitario();
+        ItemLista item = listaService.itemDeposito(compra.getLista(), producto, costo);
+        ItemCompra ic = compra.getItems().stream().filter(i -> i.getItemLista().getId().equals(item.getId())).findFirst()
+                .orElseGet(() -> {
+                    ItemCompra nuevo = new ItemCompra(compra, item, 0);
+                    compra.getItems().add(nuevo);
+                    return nuevo;
+                });
+        ic.setBultos(request.bultos());
+        ic.setUnidadesSueltas(sueltas);
+        auditoriaService.registrar(emailUsuario, "Compra", compraId, AccionAuditoria.ACTUALIZAR,
+                producto.getNombre() + ": " + request.bultos() + " bultos" + (sueltas > 0 ? " + " + sueltas + " u." : "")
+                        + " a $" + costo.setScale(2, RoundingMode.HALF_UP) + " c/u");
+        return detalle(compra);
+    }
+
+    @Transactional
+    public CompraResponse quitarProductoDeposito(Long compraId, Long itemListaId, String emailUsuario) {
+        Compra compra = obtener(compraId);
+        exigirBorrador(compra);
+        exigirDeposito(compra);
+        ItemCompra ic = compra.getItems().stream().filter(i -> i.getItemLista().getId().equals(itemListaId)).findFirst()
+                .orElseThrow(() -> new RecursoNoEncontradoException("Ese producto no es de esta compra"));
+        compra.getItems().remove(ic);
+        compraRepository.flush();
+        listaService.borrarItem(ic.getItemLista());
+        auditoriaService.registrar(emailUsuario, "Compra", compraId, AccionAuditoria.ACTUALIZAR,
+                ic.getItemLista().getProducto().getNombre() + " sacado de la compra");
+        return detalle(compra);
+    }
+
+    static boolean esDeposito(Compra compra) {
+        return compra.getLista().getEstado() == EstadoLista.DEPOSITO;
+    }
+
+    private static void exigirDeposito(Compra compra) {
+        if (!esDeposito(compra)) {
+            throw new ConflictoException("Solo en las compras para el depósito se cargan productos a mano");
+        }
     }
 
     @Transactional(readOnly = true)
@@ -178,6 +265,9 @@ public class CompraService {
     public CompraResponse confirmar(Long compraId, String emailUsuario) {
         Compra compra = obtener(compraId);
         exigirBorrador(compra);
+        if (esDeposito(compra) && compra.getItems().stream().noneMatch(i -> i.unidadesCompradas() > 0)) {
+            throw new ValidacionNegocioException("Agregá al menos un producto a la compra");
+        }
         compra.confirmar();
         // El sobrante entra al depósito cuando llega la mercadería (recepción), no ahora.
         auditoriaService.registrar(emailUsuario, "Compra", compraId, AccionAuditoria.ACTUALIZAR,
@@ -190,6 +280,15 @@ public class CompraService {
     public void reabrir(Long compraId, String emailUsuario) {
         Compra compra = obtener(compraId);
         exigirBorrador(compra);
+        if (esDeposito(compra)) {
+            ListaProveedor lista = compra.getLista();
+            compraRepository.delete(compra);
+            compraRepository.flush();
+            listaService.borrarListaDeposito(lista);
+            auditoriaService.registrar(emailUsuario, "Compra", compraId, AccionAuditoria.ACTUALIZAR,
+                    "Compra para el depósito a " + lista.getProveedor().getNombre() + " descartada");
+            return;
+        }
         compra.getLista().reabrirPedidos();
         compraRepository.delete(compra);
         auditoriaService.registrar(emailUsuario, "Compra", compraId, AccionAuditoria.ACTUALIZAR,
@@ -255,7 +354,7 @@ public class CompraService {
                     vendeSuelto ? pedidas / porBulto : sugeridos(pedidas, porBulto), ic.getBultos(),
                     compradas, diferencia, item.getCostoUnitario(), costo, lineas.getOrDefault(item.getId(), List.of()),
                     ic.getUnidadesRecibidas(), ic.getCostoRemito(), ic.getDestinoExtra(), r.falta(), r.extra(), r.aStock(),
-                    ic.getUnidadesSueltas(), vendeSuelto ? pedidas % porBulto : 0));
+                    ic.getUnidadesSueltas(), vendeSuelto ? pedidas % porBulto : 0, item.getProducto().getId()));
         }
         items.sort(Comparator.comparing(ItemCompraResponse::nombre));
         List<CompraResponse.SinProducto> sinProducto = sinProductoRepository.findByCompraIdOrderById(compra.getId()).stream()
@@ -268,7 +367,7 @@ public class CompraService {
                 listaService.archivo(compra.getLista().getId()).isPresent(), totalBultos, totalCosto, sobrante, faltante, items,
                 compra.getFechaRecibida(), compra.getRemitoNumero(), compra.getRemitoTotal(),
                 remitoRepository.existsById(compra.getId()), recepcion, totalRecibido.setScale(2, RoundingMode.HALF_UP),
-                pendientes, sinProducto, pedidoService.faltantesDeCompra(compra.getId()), vendeSuelto);
+                pendientes, sinProducto, pedidoService.faltantesDeCompra(compra.getId()), vendeSuelto, esDeposito(compra));
     }
 
     /** Lo pedido por los clientes (sin cancelados), aunque la lista ya no sea la vigente. */
@@ -479,6 +578,10 @@ public class CompraService {
                 stockService.ingresarDeCompra(item.getProducto(), (int) r.aStock(), ic.costoReal(), item.getUnidadesPorBulto(),
                         item.getPresentacion(), compraId, emailUsuario);
                 aStock += r.aStock();
+                if (esDeposito(compra)) {
+                    // El producto cargado a mano queda con el último costo al que se compró.
+                    item.getProducto().setCostoUnitario(ic.costoReal());
+                }
             }
             if (ic.getCostoRemito() != null && ic.getCostoRemito().compareTo(item.getCostoUnitario()) != 0) {
                 pedidoService.actualizarCostoDeItem(item.getId(), ic.getCostoRemito());

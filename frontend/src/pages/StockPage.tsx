@@ -5,6 +5,7 @@ import {
 } from 'antd';
 import { EditOutlined, HistoryOutlined, IdcardOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { ConsumoModal } from '../components/ConsumoModal';
+import { NuevoProductoModal } from '../components/NuevoProductoModal';
 import type { ColumnsType } from 'antd/es/table';
 import { Link } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
@@ -20,6 +21,7 @@ const TIPOS: Record<TipoMovimientoStock, { label: string; color: string }> = {
   PEDIDO: { label: 'Pedido', color: 'purple' },
   AJUSTE: { label: 'Ajuste', color: 'orange' },
   CONSUMO: { label: 'Empleado', color: 'magenta' },
+  DEVOLUCION: { label: 'Devolución', color: 'cyan' },
 };
 
 /** Qué puede ser un ajuste según si entra o sale, y si cuenta como pérdida en los reportes. */
@@ -64,6 +66,7 @@ export function StockPage() {
   const [guardando, setGuardando] = useState(false);
 
   const [nuevoAbierto, setNuevoAbierto] = useState(false);
+  const [altaAbierta, setAltaAbierta] = useState(false);
   const [productos, setProductos] = useState<Producto[]>([]);
 
   const [historial, setHistorial] = useState<{ item: ItemStock; movimientos: MovimientoStock[] } | null>(null);
@@ -269,7 +272,8 @@ export function StockPage() {
 
       <Modal open={nuevoAbierto} title="Cargar un producto al depósito" footer={null} onCancel={() => setNuevoAbierto(false)}>
         <Typography.Paragraph type="secondary">
-          Para mercadería que ya estaba en el depósito. Entra con el costo de su última lista.
+          Para mercadería que ya estaba en el depósito. Entra con el costo de su última lista. Si el producto no está,
+          dalo de alta con <b>Producto nuevo</b>.
         </Typography.Paragraph>
         <Select showSearch style={{ width: '100%' }} placeholder="Buscar producto" loading={productos.length === 0}
           filterOption={(input, o) => normalizar(String(o?.label ?? '')).includes(normalizar(input))}
@@ -283,6 +287,9 @@ export function StockPage() {
             setNuevoAbierto(false);
             abrirAjuste({ productoId: p.id, nombre: p.nombre, hay: stock.find((s) => s.productoId === id)?.cantidad ?? 0, tipo: 'STOCK_INICIAL' });
           }} />
+        <Button icon={<PlusOutlined />} style={{ marginTop: 12 }} onClick={() => { setNuevoAbierto(false); setAltaAbierta(true); }}>
+          Producto nuevo
+        </Button>
       </Modal>
 
       <Drawer open={historial != null} size="large" title={historial ? `Historial: ${historial.item.nombre}` : undefined}
@@ -291,6 +298,12 @@ export function StockPage() {
           <Table size="small" columns={columnasMovimientos} dataSource={historial.movimientos} rowKey="id" pagination={false} />
         )}
       </Drawer>
+      <NuevoProductoModal open={altaAbierta} onCerrar={() => setAltaAbierta(false)}
+        onCreado={(p) => {
+          setAltaAbierta(false);
+          setProductos((ps) => [...ps, p]);
+          abrirAjuste({ productoId: p.id, nombre: p.nombre, hay: 0, tipo: 'STOCK_INICIAL' });
+        }} />
       <ConsumoModal open={sacando != null} producto={sacando ?? undefined} onCerrar={() => setSacando(null)}
         onRegistrado={() => { setSacando(null); cargar(); }} />
     </AppLayout>

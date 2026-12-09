@@ -1,5 +1,6 @@
 package com.distribuidora.gastos;
 
+import com.distribuidora.cobros.CobroService;
 import com.distribuidora.cobros.CuentaDestino;
 import com.distribuidora.cobros.CuentaDestinoService;
 import com.distribuidora.core.auditoria.AccionAuditoria;
@@ -15,6 +16,7 @@ import com.distribuidora.gastos.dto.GastoRequest;
 import com.distribuidora.gastos.dto.GastoResponse;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -30,11 +32,14 @@ public class GastoService {
     private final UsuarioRepository usuarioRepository;
     private final AuditoriaService auditoriaService;
     private final DescuentoConsumos descuentoConsumos;
+    private final CobroService cobroService;
 
     public GastoService(GastoRepository gastoRepository, CategoriaGastoRepository categoriaRepository,
                         CuentaDestinoService cuentaService, UsuarioRepository usuarioRepository,
-                        AuditoriaService auditoriaService, DescuentoConsumos descuentoConsumos) {
+                        AuditoriaService auditoriaService, DescuentoConsumos descuentoConsumos,
+                        CobroService cobroService) {
         this.descuentoConsumos = descuentoConsumos;
+        this.cobroService = cobroService;
         this.gastoRepository = gastoRepository;
         this.categoriaRepository = categoriaRepository;
         this.cuentaService = cuentaService;
@@ -91,6 +96,19 @@ public class GastoService {
         }
         auditoriaService.registrar(emailUsuario, "Gasto", id, AccionAuditoria.ACTUALIZAR,
                 antes + " → " + gasto.getDescripcion() + " $" + gasto.getMonto());
+        return GastoResponse.from(gasto);
+    }
+
+    /** Adjunta (o reemplaza) el comprobante de un gasto o sueldo pagado por transferencia. */
+    @Transactional
+    public GastoResponse adjuntarComprobante(Long id, MultipartFile archivo, String emailUsuario) {
+        Gasto gasto = obtener(id);
+        if (gasto.getMedio() != MedioGasto.TRANSFERENCIA) {
+            throw new ValidacionNegocioException("Solo los pagos por transferencia llevan comprobante");
+        }
+        gasto.setComprobanteId(cobroService.guardarComprobante(archivo));
+        auditoriaService.registrar(emailUsuario, "Gasto", id, AccionAuditoria.ACTUALIZAR,
+                "Comprobante adjuntado (" + gasto.getDescripcion() + " $" + gasto.getMonto() + ")");
         return GastoResponse.from(gasto);
     }
 

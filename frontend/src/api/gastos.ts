@@ -32,6 +32,8 @@ export interface Gasto {
   descuentoConsumos: number;
   /** Lo que se le dio en mano: monto - descuentoConsumos. */
   enMano: number;
+  /** Comprobante de la transferencia, si se adjuntó. */
+  comprobanteId: number | null;
 }
 
 export interface CategoriaGasto {
@@ -65,6 +67,13 @@ export async function crearGasto(payload: GastoPayload): Promise<Gasto> {
 
 export async function actualizarGasto(id: number, payload: GastoPayload): Promise<Gasto> {
   return (await apiClient.put<Gasto>(`/api/gastos/${id}`, payload)).data;
+}
+
+/** Adjunta (o reemplaza) el comprobante de un gasto o sueldo pagado por transferencia. */
+export async function adjuntarComprobanteGasto(id: number, archivo: File): Promise<Gasto> {
+  const form = new FormData();
+  form.append('archivo', archivo);
+  return (await apiClient.post<Gasto>(`/api/gastos/${id}/comprobante`, form)).data;
 }
 
 export async function anularGasto(id: number, motivo: string): Promise<Gasto> {

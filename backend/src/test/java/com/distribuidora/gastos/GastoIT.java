@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -12,6 +13,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -65,6 +67,30 @@ class GastoIT extends AbstractIntegrationTest {
                 .andExpect(status().isCreated());
         mockMvc.perform(get("/api/gastos?desde=%s&hasta=%s".formatted(DIA, DIA)).header("Authorization", login(email, "clave1234")))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void losPagosPorTransferenciaLlevanComprobante() throws Exception {
+        String admin = login("admin@distribuidora.local", "changeme123");
+        long categoria = json(mockMvc.perform(get("/api/categorias-gasto").header("Authorization", admin))).get(0).get("id").asLong();
+        String transferencia = "{\"fecha\":\"2025-03-11\",\"categoriaId\":%d,\"descripcion\":\"Alquiler\",\"monto\":1000,\"medio\":\"TRANSFERENCIA\"}"
+                .formatted(categoria);
+        long gasto = json(mockMvc.perform(post("/api/gastos").header("Authorization", admin).contentType("application/json")
+                .content(transferencia)).andExpect(status().isCreated())).get("id").asLong();
+        MockMultipartFile archivo = new MockMultipartFile("archivo", "transf.png", "image/png", new byte[]{1, 2, 3});
+        JsonNode conComprobante = json(mockMvc.perform(multipart("/api/gastos/" + gasto + "/comprobante").file(archivo)
+                .header("Authorization", admin)).andExpect(status().isOk()));
+        long comprobanteId = conComprobante.get("comprobanteId").asLong();
+        assertThat(comprobanteId).isPositive();
+        mockMvc.perform(get("/api/comprobantes/" + comprobanteId).header("Authorization", admin)).andExpect(status().isOk());
+
+        // Pasarlo a efectivo le saca el comprobante; en efectivo no se puede adjuntar.
+        mockMvc.perform(put("/api/gastos/" + gasto).header("Authorization", admin).contentType("application/json")
+                .content(transferencia.replace("TRANSFERENCIA", "EFECTIVO"))).andExpect(status().isOk());
+        assertThat(json(mockMvc.perform(get("/api/gastos?desde=2025-03-11&hasta=2025-03-11").header("Authorization", admin)))
+                .get(0).get("comprobanteId").isNull()).isTrue();
+        mockMvc.perform(multipart("/api/gastos/" + gasto + "/comprobante").file(archivo).header("Authorization", admin))
+                .andExpect(status().isBadRequest());
     }
 
     private long crear(String token, long categoriaId, String descripcion, String monto) throws Exception {

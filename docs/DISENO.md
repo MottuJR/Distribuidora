@@ -29,6 +29,7 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 ## 3. Módulos
 
 ### 3.1 Proveedores y listas semanales
+- **Corregir el formato de un producto de lista en PDF (2026-12-09)**: ya no se bloquea si el producto está en pedidos. `CorreccionFormatoService` (paquete pedidos, para no crear un ciclo ListaService↔PedidoService) atiende `PUT /api/listas/{id}/formato` y `PUT /api/productos/{id}` (nuevo campo `precioPorBulto` en el request y la respuesta): aplica `ItemLista.confirmarFormato` y, si cambió unidades por bulto o por caja/unidad, `PedidoService.corregirFormatoDeItem` corrige las líneas de pedidos PENDIENTES (mantiene bultos y sueltas, `ItemPedido.corregirFormato` recalcula unidades y costo, y el precio de lista con los márgenes del cliente; precio propio/descuento se respetan). Queda en la auditoría de cada pedido.
 - **Proveedor**: datos básicos. Se pueden agregar más.
 - **Importación de lista** (Excel, una por proveedor, por separado): columnas código de barras, descripción, presentación, unidades por bulto, **precio por unidad**.
 - **Formato de Mariano Max** (archivos `LISTA 2*.xlsx`, unos 2.250 productos por semana): 3 hojas (`ALMACEN`, `BEBIDAS`, `LIMP Y PERF`) con las columnas `Descripción | Presentación | U. x Bulto | PRECIO | Bultos x Pallet | Bultos x Base Pallet | Stock CD | Código de Barra | PEDIDO`. El precio viene con 4 decimales.
@@ -50,6 +51,7 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 - Vista previa antes de confirmar: nuevos, cambios de precio, cambios de nombre, productos que dejaron de venir.
 
 ### 3.2 Catálogo histórico de productos
+- **Costo editable (2026-12-09)**: `ActualizarProductoRequest.costoUnitario` (opcional). `CorreccionFormatoService.actualizarProducto` lo aplica después de una eventual corrección de formato, comparando al centavo: `productos.costo_unitario`, los `items_lista` de listas vigentes (`ListaService.cambiarCostoVigente`) y `stock.costo_unitario` (`StockService.cambiarCosto`). El precio de venta no se guarda: sale de costo + margen. Los pedidos ya tomados no cambian.
 - Todos los productos que alguna vez vinieron en una lista, aunque esta semana no estén.
 - Campos: proveedor, código de barras, nombre (editable, nuestro), presentación, unidades por bulto, categoría, último costo, historial de costos por lista.
 - **Categorías**: las arma la distribuidora (ABM propio).
@@ -59,22 +61,28 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 - Precio de venta = costo por unidad × (1 + margen %), **con centavos** (sin redondear a $10 o $50). El precio del bulto es el precio unitario por las unidades del bulto.
 - Margen con prioridad: **especial del cliente para ese proveedor** > **por producto** > **por categoría** > **general** (pantalla Configuración, solo el dueño). Los cambios de margen quedan auditados.
 - Margen especial por cliente y proveedor (pedido del dueño 2026-12-03: EMACOR paga 2% en Mariano Max y otro % en Baggio): tabla `margenes_cliente`, se edita en la ficha del cliente (solo el dueño). Se aplica a los productos de la lista y a los del depósito cuando se le toma un pedido a ese cliente; las líneas ya guardadas conservan su precio. Para aplicarlo a un pedido pendiente ya tomado, el dueño usa **Recalcular precios** (GET `/api/pedidos/{id}/precios-actuales` muestra los precios de hoy sin guardar; se aplican al guardar con `recalcularPrecios: true`, queda en la auditoría). Recalcula todo con los márgenes actuales, no solo el especial.
+- Margen especial por cliente y categoría (2026-12-03, ej. EMACOR: Sodas y bidones 3% dentro de Mariano Max al 2%): misma tabla `margenes_cliente` con `categoria_id` (V23); cada fila es de un proveedor o de una categoría. La categoría gana sobre el proveedor (`MargenesCliente.para`). Se eligió usar las categorías normales y no grupos aparte: un solo concepto, y una categoría sin margen propio no cambia precios de nadie. Límite: un producto tiene una sola categoría; si hiciera falta que esté en dos agrupaciones, se migra cada categoría a un grupo con sus mismos productos.
 - El vendedor ve solo precios de venta: el backend no le manda costos ni márgenes.
 - El precio queda congelado en cada línea del pedido al momento de tomarlo.
 
 ### 3.4 Pedidos de clientes
+- **Precio especial por línea (2026-12-09, V27)**: `items_pedido.precio_lista` (el del sistema), `precio_manual` (null = el de lista) y `descuento_porcentaje` (0 a < 100). `precio_unitario` sigue siendo el que se cobra = (manual o lista) × (100 − desc) / 100, redondeado al centavo; subtotales, reportes, notas de crédito y roturas usan ese. Solo el DUENO puede mandar `precioUnitario`/`descuentoPorcentaje` en `ItemPedidoRequest`; de otro rol se ignoran y la línea conserva lo suyo. Un precio igual al de lista cuenta como sin precio propio. Recalcular cambia `precio_lista` y reaplica.
 - Los toma el vendedor sobre el catálogo de la semana (todos los proveedores juntos).
 - Cada línea: producto + cantidad en **bultos y/o unidades**; internamente se guarda en unidades.
 - Estados: `BORRADOR` → `CONFIRMADO` → `EN_REPARTO` → `ENTREGADO` (o `CANCELADO`).
 - Se puede modificar después del cierre si el proveedor no entregó algo (queda auditado).
 - **Remito** imprimible/PDF por pedido, con lo efectivamente entregado.
 - Historial de pedidos por cliente (trazabilidad).
+- **Roturas en el reparto (2026-12-08, V25 `roturas_pedido`)**: solo con el pedido PENDIENTE; baja la línea (o la saca) sin mover stock y guarda precio y costo. La vista `gastos_efectivos` las suma como "Pérdidas de mercadería" al costo. Deshacer recrea la línea con su precio. Entregado → 409: va por nota de crédito.
+- **Notas de crédito a clientes (2026-12-08, V26 `notas_credito`, `items_nota_credito`)**: solo el dueño por ahora (habilitarla al vendedor es cambiar el `@PreAuthorize` y limitarla a sus pedidos). Ítems por `clave` de línea de un pedido ENTREGADO, al precio y costo de la línea, tope = vendido − lo de notas vigentes. Destino DEPOSITO → movimiento de stock `DEVOLUCION` (+, crea el stock si no había) ; PERDIDA → `gastos_efectivos`. `monto_libre` opcional; total > 0. Anular revierte el stock (falla si ya se usó). Lo vendido de Reportes sale de la vista `lineas_venta` (líneas de pedidos no cancelados + ítems y montos libres de notas vigentes en negativo, con el vendedor del pedido). Pendiente: notas de crédito de proveedores.
 
 ### 3.5 Compras a proveedores y recepción
+- **Compra para el depósito (2026-12-09, V28)**: reutiliza todo el circuito de compras. Cada una tiene su propia `listas_proveedor` con estado `DEPOSITO` (no se ofrece a clientes, no aparece en Listas de proveedores ni en la semana, no choca con el índice de una vigente por proveedor) y sus `items_lista` se arman desde el producto (`ListaService.itemDeposito`). Endpoints: `POST /api/compras/deposito`, `PUT /api/compras/{id}/deposito/productos` (agrega o cambia bultos/unidades/costo), `DELETE …/deposito/productos/{itemListaId}`; `DELETE /api/compras/{id}` en borrador borra compra y lista. Sin pedidos de clientes, al cerrar la recepción todo va a stock y `productos.costo_unitario` toma el costo real. Alta a mano de productos: `POST /api/productos` (código opcional → `MAN-%06d` con el id; código repetido del mismo proveedor = 409).
 - Al cierre (martes tarde) el sistema arma la **compra sugerida por proveedor**: suma de unidades pedidas, redondeada hacia arriba al bulto, mostrando el sobrante por producto.
   - Los bultos se **consolidan entre pedidos**: cada cliente pide en unidades y el bulto se arma con la suma. Ej.: bulto de 12; cliente A pide 6 u. y cliente B pide 6 u. → se compra 1 bulto, sin sobrante. Si A pide 6 y B pide 4 → 1 bulto y sobran 2 u.
   - El sobrante se muestra antes de comprar, para intentar venderlo (ofrecérselo a algún cliente). Lo que no se venda entra a stock cuando llega la mercadería.
   - **Implementado (bultos abiertos)**: durante la semana, debajo de Pedidos y al tomar un pedido, se ven los productos con bulto incompleto y cuánto falta para cerrarlo; al tomar un pedido, "Completar" suma lo que falta.
+  - **Quién pidió (2026-12-08)**: `BultoConsolidado.quienes` (pedido, cliente, bultos y unidades; el vendedor recibe solo los suyos), en Bultos abiertos de Pedidos y de Compras. Se probó un aviso de "cantidades raras" comparando con el historial y se descartó: lo que se quiere es ver los medios bultos y quién los pidió.
   - La columna `PEDIDO` del Excel de Mariano Max va **en bultos**.
   - **Implementado (compra)**: cerrar pedidos por lista → compra BORRADOR con bultos sugeridos (hacia arriba) → ajuste manual por producto (sobrante/faltante y pedidos afectados) → Excel original con PEDIDO completo → CONFIRMADA. Reabrir descarta el borrador. *Pendiente del dueño*: si por defecto conviene comprar de más o recortar.
   - **Proveedores que venden por unidad** (`vende_suelto`, ej. Baggio): la compra sugiere exactamente lo pedido (bultos + unidades sueltas, `items_compra.unidades_sueltas`) y el dueño puede subir a medio bulto o bulto. El pedido se manda en una **planilla** (código, descripción, precio x unidad, U. x bulto, bultos, unidades sueltas, total unidades, total), la misma que se usa cuando el proveedor no tiene Excel original.
@@ -90,13 +98,14 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 ### 3.6 Stock
 - **Implementado (2026-12-02).** Un solo depósito. Tabla `stock` (cantidad por producto, costo de lo último que entró) y `movimientos_stock` (COMPRA, PEDIDO, AJUSTE, con saldo).
 - Entra al **cerrar la recepción** de la compra: lo que llegó − lo pedido por los clientes − lo devuelto, al costo del remito. (Las compras confirmadas antes de la recepción ya lo habían mandado al confirmar y quedaron como RECIBIDA.)
+- Después de recibir (2026-12-09): bajar, quitar o cancelar en un pedido PENDIENTE una línea de lista cuyo ítem está en una compra RECIBIDA (`items_compra` + `compras.estado`) mete la diferencia al stock (`StockService.ingresarDesdePedido`, movimiento PEDIDO, costo de la línea). Las roturas no: son pérdida.
 - Al tomar un pedido hay una sección **Stock del depósito**, aparte de la lista semanal (decisión del dueño: no ofrecer lo que no hay). Las líneas `desde_stock` no apuntan a la lista, no cuentan para la compra ni para los bultos abiertos, descuentan stock al guardar el pedido (con bloqueo de fila) y lo devuelven al bajar, quitar o cancelar.
 - Se pueden vender aunque no estén en la lista de la semana. Precio: el de la lista de la semana si el producto viene en ella (decisión del dueño); si no, el costo con que entró + margen actual. El costo de la línea es el del stock.
 - Ajustes a mano con motivo y tipo (`movimientos_stock.tipo_ajuste`, V22): PERDIDA y FALTANTE solo salen, SOBRANTE y STOCK_INICIAL solo entran, ERROR_CARGA va para cualquier lado. Se guarda el costo unitario del momento (`costo_unitario`); la vista `gastos_efectivos` suma PERDIDA/FALTANTE/SOBRANTE como categoría "Pérdidas de mercadería" (−cantidad × costo, el sobrante resta), así entran en gastos, neto y serie de Reportes. STOCK_INICIAL y ERROR_CARGA no tocan la plata. Los ajustes anteriores a V22 quedaron como STOCK_INICIAL (entradas) o ERROR_CARGA (salidas), sin efecto contable.
 
 ### 3.7 Clientes y cuenta corriente
 - Datos básicos, **ninguno obligatorio** salvo el nombre: nombre/comercio, teléfono, dirección, CUIT, notas.
-- Cuenta corriente: saldo = pedidos entregados − pagos. Puede quedar deuda o saldo a favor.
+- Cuenta corriente: saldo = pedidos entregados − pagos − notas de crédito vigentes. Puede quedar deuda o saldo a favor.
 - Historial de pedidos, remitos y pagos.
 
 ### 3.8 Cobros
@@ -110,10 +119,11 @@ Sobrantes de bulto: se intentan vender; lo que no, queda en stock
 - Pago **semanal**. Cuenta por empleado con movimientos: sueldo devengado, pagos, adelantos, deudas, **consumos de depósito**.
 - Los consumos se anotan; el dueño decide si los descuenta o los anula (con trazabilidad, nada se borra).
 - Los pagos y descuentos impactan en ingresos/egresos.
-- Implementado: cada empleado es un usuario (no cliente). Los pagos son gastos de la categoría de sueldos con empleado y tipo (sueldo o adelanto). Los consumos salen **solo del stock del depósito**, valuados al costo + un margen por empleado (hoy 0). Estados: pendiente → descontado (en un pago; si el pago se anula vuelve a pendiente), bonificado (cuenta como gasto al costo) o anulado (vuelve al depósito). Cada empleado ve su cuenta en "Mi cuenta". Falta: sueldo devengado (cuánto le corresponde por semana).
+- Implementado: cada empleado es un usuario (no cliente). Los pagos son gastos de la categoría de sueldos con empleado y tipo (sueldo o adelanto). Los consumos salen **solo del stock del depósito**, valuados al costo + un margen por empleado (hoy 0). Estados: pendiente → descontado (en un pago; si el pago se anula vuelve a pendiente), bonificado (cuenta como gasto al costo) o anulado (vuelve al depósito). Cada empleado ve su cuenta en "Mi cuenta" y desde ahí se anota lo que saca del depósito (2026-12-08: GET `/api/mi-cuenta/deposito`, POST `/api/mi-cuenta/consumos`, siempre a su nombre y con fecha de hoy). Falta: sueldo devengado (cuánto le corresponde por semana).
 
 ### 3.10 Gastos y finanzas
 - Gastos con categoría (transporte, luz, alquiler, etc.), fecha, monto, medio de pago.
+- Comprobante de gastos y sueldos por transferencia (2026-12-08, V24 `gastos.comprobante_id`, misma tabla `comprobantes` que cobros y socios): POST `/api/gastos/{id}/comprobante`; se borra si el gasto pasa a otro medio. Aparece también en la cuenta del socio dueño de la cuenta de origen.
 - Panel de rendimiento por **día / semana / mes**: ingresos (cobros), egresos (compras, gastos, sueldos), deuda de clientes, lo que se les debe a empleados. Se pueden activar o desactivar series para comparar.
 - Gráficos: productos más vendidos, margen por producto/categoría, evolución de ingresos y egresos.
 - Reportes calculados al vuelo (no se persisten), igual que en el ERP base.

@@ -1,13 +1,16 @@
 package com.distribuidora.catalogo;
 
 import com.distribuidora.catalogo.dto.ActualizarProductoRequest;
+import com.distribuidora.catalogo.dto.CrearProductoRequest;
 import com.distribuidora.catalogo.dto.ProductoResponse;
 import com.distribuidora.catalogo.dto.RevisarLoteRequest;
 import com.distribuidora.configuracion.ConfiguracionService;
 import com.distribuidora.core.auditoria.AccionAuditoria;
 import com.distribuidora.core.auditoria.AuditoriaService;
+import com.distribuidora.core.exception.ConflictoException;
 import com.distribuidora.core.exception.RecursoNoEncontradoException;
 import com.distribuidora.proveedores.Proveedor;
+import com.distribuidora.proveedores.ProveedorService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,10 +30,12 @@ public class ProductoService {
     private final AuditoriaService auditoriaService;
     private final PrecioService precioService;
     private final ConfiguracionService configuracionService;
+    private final ProveedorService proveedorService;
 
     public ProductoService(ProductoRepository productoRepository, CategoriaService categoriaService,
                            AuditoriaService auditoriaService, PrecioService precioService,
-                           ConfiguracionService configuracionService) {
+                           ConfiguracionService configuracionService, ProveedorService proveedorService) {
+        this.proveedorService = proveedorService;
         this.precioService = precioService;
         this.configuracionService = configuracionService;
         this.productoRepository = productoRepository;
@@ -55,6 +60,21 @@ public class ProductoService {
 
     private ProductoResponse response(Producto p, java.math.BigDecimal margenGeneral) {
         return ProductoResponse.from(p, precioService.calcular(p, p.getCostoUnitario(), p.getUnidadesPorBulto(), margenGeneral));
+    }
+
+    @Transactional
+    public void cambiarCosto(Long id, java.math.BigDecimal costo, String emailUsuario) {
+        Producto producto = obtener(id);
+        java.math.BigDecimal antes = producto.getCostoUnitario();
+        producto.setCostoUnitario(costo);
+        auditoriaService.registrar(emailUsuario, "Producto", id, AccionAuditoria.ACTUALIZAR,
+                "Costo de " + producto.getNombre() + ": $" + (antes == null ? "-" : antes.setScale(2, java.math.RoundingMode.HALF_UP))
+                        + " → $" + costo.setScale(2, java.math.RoundingMode.HALF_UP) + " (lista de la semana y depósito)");
+    }
+
+    @Transactional(readOnly = true)
+    public ProductoResponse detalle(Long id) {
+        return response(obtener(id), configuracionService.margenGeneral());
     }
 
     @Transactional(readOnly = true)
@@ -100,6 +120,33 @@ public class ProductoService {
         return existente;
     }
 
+    /**
+     * Alta a mano (productos que no vienen en la lista de la semana, o para el control del depósito). Queda
+     * revisado (lo cargó el dueño). Sin código de barras se le pone uno interno: MAN-000123 (con el id).
+     */
+    @Transactional
+    public ProductoResponse crear(CrearProductoRequest request, String emailUsuario) {
+        Proveedor proveedor = proveedorService.obtener(request.proveedorId());
+        String codigo = request.codigoBarras() == null ? "" : request.codigoBarras().replaceAll("\s", "");
+        if (!codigo.isEmpty() && !productoRepository.findByProveedorIdAndCodigoBarrasIn(proveedor.getId(), List.of(codigo)).isEmpty()) {
+            throw new ConflictoException(proveedor.getNombre() + " ya tiene un producto con el código " + codigo);
+        }
+        String nombre = request.nombre().trim();
+        Producto producto = new Producto(proveedor, codigo.isEmpty() ? "MAN-" + java.util.UUID.randomUUID().toString().substring(0, 20) : codigo,
+                nombre, request.presentacion() == null || request.presentacion().isBlank() ? null : request.presentacion().trim(),
+                request.unidadesPorBulto(), request.costoUnitario().setScale(4, java.math.RoundingMode.HALF_UP));
+        producto.setCategoria(request.categoriaId() == null ? null : categoriaService.obtener(request.categoriaId()));
+        producto.setMargenPorcentaje(request.margenPorcentaje());
+        producto.setEstadoRevision(EstadoRevision.REVISADO);
+        producto = productoRepository.saveAndFlush(producto);
+        if (codigo.isEmpty()) {
+            producto.setCodigoBarras(String.format("MAN-%06d", producto.getId()));
+        }
+        auditoriaService.registrar(emailUsuario, "Producto", producto.getId(), AccionAuditoria.CREAR,
+                "Alta a mano: " + nombre + " de " + proveedor.getNombre() + " (código " + producto.getCodigoBarras() + ")");
+        return response(producto, configuracionService.margenGeneral());
+    }
+
     @Transactional
     public ProductoResponse actualizar(Long id, ActualizarProductoRequest request, String emailUsuario) {
         Producto producto = obtener(id);
@@ -115,6 +162,11 @@ public class ProductoService {
         producto.setCategoria(request.categoriaId() == null ? null : categoriaService.obtener(request.categoriaId()));
         producto.setMargenPorcentaje(request.margenPorcentaje());
         producto.setEstadoRevision(request.revisado() ? EstadoRevision.REVISADO : EstadoRevision.A_REVISAR);
+        if (request.precioPorBulto() != null && producto.getPrecioPorBulto() != null
+                && !request.precioPorBulto().equals(producto.getPrecioPorBulto())) {
+            producto.setPrecioPorBulto(request.precioPorBulto());
+            detalle.append(" (precio de la lista ").append(request.precioPorBulto() ? "por caja" : "por unidad").append(")");
+        }
         auditoriaService.registrar(emailUsuario, "Producto", id, AccionAuditoria.ACTUALIZAR, detalle.toString());
         return response(producto, configuracionService.margenGeneral());
     }

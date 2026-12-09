@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Button, Card, Checkbox, Flex, InputNumber, Popconfirm, Space, Spin, Statistic, Table, Tag, Typography, message,
+  Alert, Button, Card, Checkbox, Flex, InputNumber, Popconfirm, Select, Space, Spin, Statistic, Table, Tag, Typography, message,
 } from 'antd';
-import { CheckOutlined, DownloadOutlined, RollbackOutlined, SaveOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import {
+  CheckOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined, RollbackOutlined, SaveOutlined, ThunderboltOutlined,
+} from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
-import { actualizarBultos, confirmarCompra, descargarExcelCompra, obtenerCompra, reabrirPedidos } from '../api/compras';
+import {
+  actualizarBultos, confirmarCompra, descargarExcelCompra, guardarProductoDeposito, obtenerCompra, quitarProductoDeposito, reabrirPedidos,
+} from '../api/compras';
+import { buscarProductos } from '../api/productos';
+import { NuevoProductoModal } from '../components/NuevoProductoModal';
 import { mensajeDeError } from '../api/client';
-import type { Compra, ItemCompra } from '../types';
-import { formatearFecha, formatearPesos } from '../utils/formato';
+import type { Compra, ItemCompra, Producto } from '../types';
+import { formatearFecha, formatearPesos, normalizar } from '../utils/formato';
 import { RecepcionCompra } from '../components/RecepcionCompra';
 
 /** Diferencia entre lo que se compra y lo pedido, con los bultos que está editando el usuario. */
@@ -27,6 +33,12 @@ export function CompraPage() {
   const [soloDiferencias, setSoloDiferencias] = useState(false);
   const [guardando, setGuardando] = useState(false);
 
+  // Compra para el depósito: productos del proveedor (de sus listas o cargados a mano) y el que se está agregando.
+  const [productos, setProductos] = useState<Producto[] | null>(null);
+  const [agregando, setAgregando] = useState<{ productoId?: number; bultos: number; unidades: number; costo: number | null }>(
+    { bultos: 1, unidades: 0, costo: null });
+  const [nuevoAbierto, setNuevoAbierto] = useState(false);
+
   const aplicar = useCallback((c: Compra) => {
     setCompra(c);
     setBultos(new Map(c.items.map((i) => [i.itemListaId, i.bultos])));
@@ -38,6 +50,13 @@ export function CompraPage() {
   }, [id, aplicar]);
 
   const editable = compra?.estado === 'BORRADOR';
+  const deposito = compra?.deposito ?? false;
+  const proveedorDeLaCompra = compra?.proveedorId;
+  useEffect(() => {
+    if (!deposito || !editable || proveedorDeLaCompra == null) return;
+    buscarProductos({ proveedorId: proveedorDeLaCompra }).then(setProductos)
+      .catch((err) => message.error(mensajeDeError(err, 'No se pudieron cargar los productos')));
+  }, [deposito, editable, proveedorDeLaCompra]);
   const bultosDe = (i: ItemCompra) => bultos.get(i.itemListaId) ?? i.bultos;
   const sueltasDe = (i: ItemCompra) => sueltas.get(i.itemListaId) ?? i.unidadesSueltas;
   const compradas = (i: ItemCompra) => bultosDe(i) * i.unidadesPorBulto + sueltasDe(i);
@@ -87,6 +106,30 @@ export function CompraPage() {
     }
   }
 
+  /** Elegir un producto: si ya está en la compra trae lo cargado, si no arranca con 1 bulto y su costo. */
+  function elegirProducto(productoId: number, lista = productos) {
+    const enCompra = compra?.items.find((i) => i.productoId === productoId);
+    const p = lista?.find((x) => x.id === productoId);
+    setAgregando(enCompra
+      ? { productoId, bultos: enCompra.bultos, unidades: enCompra.unidadesSueltas, costo: enCompra.costoUnitario }
+      : { productoId, bultos: 1, unidades: 0, costo: p?.costoUnitario ?? null });
+  }
+
+  async function agregarProducto() {
+    if (!compra || agregando.productoId == null) return;
+    setGuardando(true);
+    try {
+      aplicar(await guardarProductoDeposito(compra.id, { productoId: agregando.productoId, bultos: agregando.bultos,
+        unidades: agregando.unidades, costoUnitario: agregando.costo }));
+      setAgregando({ bultos: 1, unidades: 0, costo: null });
+      message.success('Producto guardado en la compra');
+    } catch (err) {
+      message.error(mensajeDeError(err, 'No se pudo guardar el producto'));
+    } finally {
+      setGuardando(false);
+    }
+  }
+
   if (!compra) return <AppLayout><Spin /></AppLayout>;
 
   const filas = soloDiferencias ? compra.items.filter((i) => diferencia(i) !== 0) : compra.items;
@@ -104,13 +147,17 @@ export function CompraPage() {
         </>
       ),
     },
-    { title: 'Pedido', dataIndex: 'unidadesPedidas', align: 'right', render: (v: number) => `${v} u.` },
-    {
-      title: 'Sugerido',
-      align: 'right',
-      render: (_, i) => [i.bultosSugeridos > 0 && `${i.bultosSugeridos} b.`, i.sueltasSugeridas > 0 && `${i.sueltasSugeridas} u.`]
-        .filter(Boolean).join(' + ') || '0',
-    },
+    ...(deposito ? [
+      { title: 'Costo u.', align: 'right' as const, render: (_: unknown, i: ItemCompra) => formatearPesos(i.costoUnitario) },
+    ] : [
+      { title: 'Pedido', dataIndex: 'unidadesPedidas', align: 'right' as const, render: (v: number) => `${v} u.` },
+      {
+        title: 'Sugerido',
+        align: 'right' as const,
+        render: (_: unknown, i: ItemCompra) => [i.bultosSugeridos > 0 && `${i.bultosSugeridos} b.`, i.sueltasSugeridas > 0 && `${i.sueltasSugeridas} u.`]
+          .filter(Boolean).join(' + ') || '0',
+      },
+    ]),
     {
       title: 'Bultos a comprar',
       width: 130,
@@ -142,12 +189,25 @@ export function CompraPage() {
         ),
     }] : []),
     { title: 'Compra', align: 'right', render: (_, i) => `${compradas(i)} u.` },
-    { title: 'Diferencia', render: (_, i) => <Diferencia valor={diferencia(i)} /> },
+    ...(deposito ? [] : [{ title: 'Diferencia', render: (_: unknown, i: ItemCompra) => <Diferencia valor={diferencia(i)} /> }]),
     {
       title: 'Costo',
       align: 'right',
       render: (_, i) => formatearPesos(compradas(i) * i.costoUnitario),
     },
+    ...(deposito && editable ? [{
+      width: 90,
+      render: (_: unknown, i: ItemCompra) => (
+        <Space size={0}>
+          <Button type="text" icon={<EditOutlined />} aria-label="Cambiar cantidad o costo" title="Cambiar cantidad o costo"
+            onClick={() => { elegirProducto(i.productoId); window.scrollTo({ top: 0, behavior: 'smooth' }); }} />
+          <Popconfirm title={`¿Sacar ${i.nombre} de la compra?`} okText="Sacar" cancelText="Volver"
+            onConfirm={() => accion(() => quitarProductoDeposito(compra.id, i.itemListaId).then(aplicar), 'Producto sacado')}>
+            <Button type="text" danger icon={<DeleteOutlined />} aria-label="Sacar de la compra" />
+          </Popconfirm>
+        </Space>
+      ),
+    }] : []),
   ];
 
   return (
@@ -162,7 +222,7 @@ export function CompraPage() {
               ) : compra.estado === 'CONFIRMADA' ? (
                 <Tag color="green">Confirmada {formatearFecha(compra.fechaConfirmada)}</Tag>
               ) : (
-                <Tag color="orange">Borrador · pedidos cerrados</Tag>
+                <Tag color="orange">{deposito ? 'Borrador · para el depósito' : 'Borrador · pedidos cerrados'}</Tag>
               )}
               <Button icon={<DownloadOutlined />} disabled={cambios.length > 0}
                 title={cambios.length > 0 ? 'Guardá los cambios primero' : undefined}
@@ -175,15 +235,25 @@ export function CompraPage() {
           <Flex gap={40} wrap style={{ marginBottom: 12 }}>
             <Statistic title="Bultos" value={totales.b} />
             <Statistic title="Costo estimado" value={formatearPesos(totales.costo)} />
-            <Statistic title="Sobran (van a stock)" value={`${totales.sobran} u.`} />
-            <Statistic title="Faltan (bajar pedidos)" value={`${totales.faltan} u.`}
-              styles={totales.faltan ? { content: { color: '#cf1322' } } : undefined} />
+            {deposito ? (
+              <Statistic title="Unidades (van todas al depósito)" value={`${totales.sobran} u.`} />
+            ) : (
+              <>
+                <Statistic title="Sobran (van a stock)" value={`${totales.sobran} u.`} />
+                <Statistic title="Faltan (bajar pedidos)" value={`${totales.faltan} u.`}
+                  styles={totales.faltan ? { content: { color: '#cf1322' } } : undefined} />
+              </>
+            )}
           </Flex>
+          {deposito && (
+            <Alert type="info" showIcon style={{ marginBottom: 12 }}
+              title="Compra para el depósito: productos que no vienen en la lista de la semana. Cuando llega la mercadería, todo entra al stock." />
+          )}
           {!compra.tieneExcelOriginal && (
             <Alert type="info" showIcon style={{ marginBottom: 12 }}
               title="Este proveedor no tiene un Excel para completar: se genera una planilla de pedido (precio por unidad, bultos, unidades sueltas y total)." />
           )}
-          {compra.vendeSuelto && editable && (
+          {compra.vendeSuelto && editable && !deposito && (
             <Alert type="info" showIcon style={{ marginBottom: 12 }}
               title={`${compra.proveedorNombre} vende por unidad: se sugiere exactamente lo que pidieron los clientes. Podés subir a medio bulto o bulto entero.`} />
           )}
@@ -192,33 +262,91 @@ export function CompraPage() {
               <Button type="primary" icon={<SaveOutlined />} disabled={cambios.length === 0} loading={guardando} onClick={guardar}>
                 Guardar cambios {cambios.length > 0 && `(${cambios.length})`}
               </Button>
-              <Button icon={<ThunderboltOutlined />} onClick={usarSugeridos}>Usar los sugeridos</Button>
+              {!deposito && <Button icon={<ThunderboltOutlined />} onClick={usarSugeridos}>Usar los sugeridos</Button>}
               <Popconfirm title="¿Confirmar la compra?" description="Ya se le pasó el pedido al proveedor. Después no se puede editar."
                 okText="Confirmar" cancelText="Volver" disabled={cambios.length > 0}
                 onConfirm={() => accion(() => confirmarCompra(compra.id).then(aplicar), 'Compra confirmada')}>
                 <Button icon={<CheckOutlined />} disabled={cambios.length > 0}>Confirmar compra</Button>
               </Popconfirm>
-              <Popconfirm title="¿Reabrir la toma de pedidos?" description="Se descarta esta compra y se pueden volver a agregar productos de esta lista."
-                okText="Reabrir" cancelText="Volver"
-                onConfirm={() => accion(() => reabrirPedidos(compra.id), 'Toma de pedidos reabierta', () => navigate('/compras'))}>
-                <Button icon={<RollbackOutlined />} danger>Reabrir pedidos</Button>
-              </Popconfirm>
+              {deposito ? (
+                <Popconfirm title="¿Descartar esta compra?" description="Se borra la compra. Los productos dados de alta quedan en el catálogo."
+                  okText="Descartar" cancelText="Volver"
+                  onConfirm={() => accion(() => reabrirPedidos(compra.id), 'Compra descartada', () => navigate('/compras'))}>
+                  <Button icon={<DeleteOutlined />} danger>Descartar compra</Button>
+                </Popconfirm>
+              ) : (
+                <Popconfirm title="¿Reabrir la toma de pedidos?" description="Se descarta esta compra y se pueden volver a agregar productos de esta lista."
+                  okText="Reabrir" cancelText="Volver"
+                  onConfirm={() => accion(() => reabrirPedidos(compra.id), 'Toma de pedidos reabierta', () => navigate('/compras'))}>
+                  <Button icon={<RollbackOutlined />} danger>Reabrir pedidos</Button>
+                </Popconfirm>
+              )}
             </Flex>
           )}
         </Card>
+
+        {deposito && editable && (
+          <Card title="Agregar producto" size="small">
+            <Flex gap={8} wrap align="end">
+              <Flex vertical gap={4} style={{ flex: '1 1 280px', minWidth: 0 }}>
+                <span>Producto de {compra.proveedorNombre}</span>
+                <Select showSearch allowClear placeholder="Buscar por nombre o código" loading={productos == null}
+                  value={agregando.productoId} style={{ width: '100%' }}
+                  filterOption={(input, o) => normalizar(String(o?.label ?? '')).includes(normalizar(input))}
+                  options={(productos ?? []).map((p) => ({
+                    value: p.id,
+                    label: `${p.nombre}${p.presentacion ? ` ${p.presentacion}` : ''} · bulto x ${p.unidadesPorBulto} · ${p.codigoBarras}`,
+                  }))}
+                  onChange={(v?: number) => (v == null ? setAgregando({ bultos: 1, unidades: 0, costo: null }) : elegirProducto(v))} />
+              </Flex>
+              <Flex vertical gap={4}>
+                <span>Bultos</span>
+                <InputNumber min={0} precision={0} value={agregando.bultos} style={{ width: 90 }} inputMode="numeric"
+                  onChange={(v) => setAgregando({ ...agregando, bultos: v ?? 0 })} />
+              </Flex>
+              {compra.vendeSuelto && (
+                <Flex vertical gap={4}>
+                  <span>Unidades sueltas</span>
+                  <InputNumber min={0} precision={0} value={agregando.unidades} style={{ width: 110 }} inputMode="numeric"
+                    onChange={(v) => setAgregando({ ...agregando, unidades: v ?? 0 })} />
+                </Flex>
+              )}
+              <Flex vertical gap={4}>
+                <span>Costo por unidad</span>
+                <InputNumber min={0.01} precision={2} prefix="$" value={agregando.costo} style={{ width: 140 }} inputMode="decimal"
+                  onChange={(v) => setAgregando({ ...agregando, costo: v })} />
+              </Flex>
+              <Button type="primary" icon={<PlusOutlined />} loading={guardando}
+                disabled={agregando.productoId == null || cambios.length > 0}
+                title={cambios.length > 0 ? 'Guardá los cambios primero' : undefined} onClick={agregarProducto}>
+                {compra.items.some((i) => i.productoId === agregando.productoId) ? 'Guardar' : 'Agregar'}
+              </Button>
+              <Button icon={<PlusOutlined />} onClick={() => setNuevoAbierto(true)}>Producto nuevo</Button>
+            </Flex>
+          </Card>
+        )}
+        <NuevoProductoModal open={nuevoAbierto} proveedorId={compra.proveedorId} onCerrar={() => setNuevoAbierto(false)}
+          onCreado={(p) => {
+            setNuevoAbierto(false);
+            const lista = [...(productos ?? []), p];
+            setProductos(lista);
+            elegirProducto(p.id, lista);
+          }} />
 
         {compra.estado !== 'BORRADOR' && <RecepcionCompra compra={compra} onCambio={aplicar} />}
 
         {/* Con la recepción empezada, lo que importa está arriba. */}
         {!compra.recepcionIniciada && <Card
           title={`Productos (${filas.length})`}
-          extra={<Checkbox checked={soloDiferencias} onChange={(e) => setSoloDiferencias(e.target.checked)}>Solo los que sobran o faltan</Checkbox>}
+          extra={!deposito && <Checkbox checked={soloDiferencias} onChange={(e) => setSoloDiferencias(e.target.checked)}>Solo los que sobran o faltan</Checkbox>}
         >
           <Table
             size="small"
             columns={columnas}
             dataSource={filas}
             rowKey="itemListaId"
+            scroll={{ x: 'max-content' }}
+            locale={deposito ? { emptyText: 'Todavía no agregaste productos' } : undefined}
             pagination={{ pageSize: 100, hideOnSinglePage: true }}
             expandable={{
               rowExpandable: (i) => i.pedidos.length > 0,

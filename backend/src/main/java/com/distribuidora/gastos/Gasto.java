@@ -66,6 +66,10 @@ public class Gasto extends Auditable {
     @JoinColumn(name = "usuario_id")
     private Usuario usuario;
 
+    /** Comprobante de la transferencia, si se adjuntó (solo cuando el medio es transferencia). */
+    @Column(name = "comprobante_id")
+    private Long comprobanteId;
+
     @Column(nullable = false)
     private boolean anulado;
 
@@ -87,7 +91,11 @@ public class Gasto extends Auditable {
         this.monto = monto;
         this.medio = medio;
         this.cuenta = medio == MedioGasto.TRANSFERENCIA ? cuenta : null;
+        if (medio != MedioGasto.TRANSFERENCIA) this.comprobanteId = null;
     }
+
+    public Long getComprobanteId() { return comprobanteId; }
+    public void setComprobanteId(Long comprobanteId) { this.comprobanteId = comprobanteId; }
 
     public void asignarEmpleado(Usuario empleado, TipoPago tipoPago) {
         this.empleado = empleado;

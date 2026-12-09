@@ -27,10 +27,10 @@ public interface MovimientoSocioRepository extends JpaRepository<MovimientoSocio
             """, nativeQuery = true)
     List<Object[]> cobrosEnCuentas(Long socioId);
 
-    /** id gasto, fecha, lo pagado (sin lo descontado de consumos), cuenta, categoría, descripción, quién lo cargó, anulado, motivo. */
+    /** id gasto, fecha, lo pagado (sin lo descontado de consumos), cuenta, categoría, descripción, quién lo cargó, anulado, motivo, comprobante. */
     @Query(value = """
             select g.id, g.fecha, g.monto - g.descuento_consumos as pagado, cd.nombre as cuenta, cat.nombre as categoria,
-                   g.descripcion, u.nombre as usuario, g.anulado, g.motivo_anulacion
+                   g.descripcion, u.nombre as usuario, g.anulado, g.motivo_anulacion, g.comprobante_id
             from gastos g
             join cuentas_destino cd on cd.id = g.cuenta_id
             join categorias_gasto cat on cat.id = g.categoria_id

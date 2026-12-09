@@ -37,6 +37,7 @@ public record ItemCompraResponse(
         long aStock,
         /** Proveedores que venden por unidad: unidades sueltas además de los bultos, y las sugeridas. */
         int unidadesSueltas,
-        long sueltasSugeridas
+        long sueltasSugeridas,
+        Long productoId
 ) {
 }

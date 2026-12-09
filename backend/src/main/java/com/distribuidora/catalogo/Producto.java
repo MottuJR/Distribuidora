@@ -93,6 +93,7 @@ public class Producto extends Auditable {
     public Long getId() { return id; }
     public Proveedor getProveedor() { return proveedor; }
     public String getCodigoBarras() { return codigoBarras; }
+    public void setCodigoBarras(String codigoBarras) { this.codigoBarras = codigoBarras; }
     public String getNombre() { return nombre; }
     public void setNombre(String nombre) { this.nombre = nombre; }
     public String getNombreProveedor() { return nombreProveedor; }

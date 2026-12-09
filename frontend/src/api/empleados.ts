@@ -61,6 +61,25 @@ export async function miCuenta(): Promise<CuentaEmpleado> {
   return (await apiClient.get<CuentaEmpleado>('/api/mi-cuenta')).data;
 }
 
+/** Un producto del depósito con lo que le sale al empleado que lo saca (costo + su margen). */
+export interface ProductoParaSacar {
+  productoId: number;
+  codigoBarras: string;
+  nombre: string;
+  presentacion: string | null;
+  cantidad: number;
+  precioUnitario: number;
+}
+
+export async function paraSacarDelDeposito(): Promise<ProductoParaSacar[]> {
+  return (await apiClient.get<ProductoParaSacar[]>('/api/mi-cuenta/deposito')).data;
+}
+
+/** El empleado se anota a sí mismo lo que sacó del depósito (hoy). */
+export async function anotarLoQueSaque(productoId: number, cantidad: number): Promise<Consumo> {
+  return (await apiClient.post<Consumo>('/api/mi-cuenta/consumos', { productoId, cantidad })).data;
+}
+
 export async function actualizarMargenEmpleado(id: number, margen: number): Promise<Empleado> {
   return (await apiClient.put<Empleado>(`/api/empleados/${id}/margen`, { margen })).data;
 }

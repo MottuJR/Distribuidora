@@ -3,7 +3,8 @@ import {
   Badge, Button, Card, Checkbox, Flex, Form, Input, InputNumber, Modal, Radio, Segmented, Select, Space, Switch, Table, Tag,
   Tooltip, Typography, message,
 } from 'antd';
-import { CheckOutlined, EditOutlined, SearchOutlined, SwapOutlined } from '@ant-design/icons';
+import { CheckOutlined, EditOutlined, PlusOutlined, SearchOutlined, SwapOutlined } from '@ant-design/icons';
+import { NuevoProductoModal } from '../components/NuevoProductoModal';
 import type { ColumnsType } from 'antd/es/table';
 import { useSearchParams } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
@@ -43,6 +44,7 @@ export function ProductosPage() {
   const [editando, setEditando] = useState<Producto | null>(null);
   const [historial, setHistorial] = useState<HistorialCosto[]>([]);
   const [guardando, setGuardando] = useState(false);
+  const [nuevoAbierto, setNuevoAbierto] = useState(false);
   const [form] = Form.useForm<ActualizarProductoPayload & { tipoMargen: 'heredado' | 'propio' }>();
 
   const cargar = useCallback(() => {
@@ -95,6 +97,8 @@ export function ProductosPage() {
       margenPorcentaje: p.margenPorcentaje,
       tipoMargen: p.margenPorcentaje != null ? 'propio' : 'heredado',
       revisado: true, // abrir para editar suele ser "lo chequeé"
+      precioPorBulto: p.precioPorBulto,
+      costoUnitario: Math.round(p.costoUnitario * 100) / 100,
     });
     historialCostos(p.id).then(setHistorial).catch(() => undefined);
   }
@@ -196,7 +200,12 @@ export function ProductosPage() {
 
   return (
     <AppLayout>
-      <Card title="Productos" extra={<Typography.Text type="secondary">{filtrados.length} productos</Typography.Text>}>
+      <Card title="Productos" extra={
+        <Space wrap>
+          <Typography.Text type="secondary">{filtrados.length} productos</Typography.Text>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setNuevoAbierto(true)}>Producto nuevo</Button>
+        </Space>
+      }>
         <Flex gap={12} wrap style={{ marginBottom: 16 }}>
           <Segmented<FiltroEstado>
             value={estado}
@@ -258,6 +267,16 @@ export function ProductosPage() {
               <InputNumber min={1} precision={0} />
             </Form.Item>
           </Space>
+          <Form.Item name="costoUnitario" label="Costo por unidad" rules={[{ required: true, message: 'Poné el costo' }]}
+            extra={editando && `Precio de venta hoy: ${formatearPesos(editando.precioUnitario)} por unidad (margen ${editando.margenEfectivo}%). Si cambiás el costo, cambia también el de la lista de esta semana y el del depósito, y el precio se recalcula con el margen.`}>
+            <InputNumber min={0.01} precision={2} prefix="$" style={{ width: 200 }} inputMode="decimal" />
+          </Form.Item>
+          {editando?.precioPorBulto != null && (
+            <Form.Item name="precioPorBulto" label="El precio de la lista del proveedor es"
+              extra="Si te equivocaste al confirmarlo, corregilo acá: se recalcula el costo de la lista de esta semana y los pedidos pendientes con este producto (mismos bultos, unidades y precio corregidos).">
+              <Segmented options={[{ label: 'Por unidad', value: false }, { label: 'Por caja', value: true }]} />
+            </Form.Item>
+          )}
           <Space size="large">
             <Form.Item name="categoriaId" label="Categoría">
               <Select allowClear style={{ width: 240 }} options={opcionesCategorias} />
@@ -294,6 +313,8 @@ export function ProductosPage() {
           </>
         )}
       </Modal>
+      <NuevoProductoModal open={nuevoAbierto} onCerrar={() => setNuevoAbierto(false)}
+        onCreado={() => { setNuevoAbierto(false); cargar(); }} />
     </AppLayout>
   );
 }

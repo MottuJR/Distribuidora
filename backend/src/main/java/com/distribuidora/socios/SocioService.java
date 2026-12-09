@@ -118,7 +118,8 @@ public class SocioService {
             LocalDate fecha = fecha(f[1]);
             filas.add(new Fila(fecha.atStartOfDay(), fecha, "GASTO", null, ((Number) f[0]).longValue(),
                     "Gasto N° " + f[0] + " (" + f[4] + ": " + f[5] + ") desde " + f[3], "TRANSFERENCIA",
-                    ((BigDecimal) f[2]).negate(), (String) f[6], Boolean.TRUE.equals(f[7]), (String) f[8], null));
+                    ((BigDecimal) f[2]).negate(), (String) f[6], Boolean.TRUE.equals(f[7]), (String) f[8],
+                    f[9] == null ? null : ((Number) f[9]).longValue()));
         }
         for (MovimientoSocio m : movimientoRepository.deSocio(socioId)) {
             LocalDateTime creado = m.getCreatedAt() != null ? LocalDateTime.ofInstant(m.getCreatedAt(), ZoneId.systemDefault())

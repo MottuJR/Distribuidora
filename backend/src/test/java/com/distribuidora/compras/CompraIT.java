@@ -201,6 +201,31 @@ class CompraIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void loQueSeLeSacaAUnPedidoDespuesDeRecibirVuelveAlDeposito() throws Exception {
+        long compraId = cerrar().get("id").asLong(); // A: 24 para 13 pedidas; B: 10 para 3
+        mockMvc.perform(post("/api/compras/" + compraId + "/confirmar").header("Authorization", admin)).andExpect(status().isOk());
+        // Antes de recibir, bajar un pedido no toca el stock: en la recepción va a sobrar más.
+        mockMvc.perform(put("/api/pedidos/" + pedido2).header("Authorization", admin).contentType("application/json")
+                .content(cuerpo("{\"itemListaId\":%d,\"bultos\":0,\"unidades\":6}".formatted(itemA)))).andExpect(status().isOk());
+        mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/a-mano").header("Authorization", admin)).andExpect(status().isOk());
+        mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/cerrar").header("Authorization", admin)).andExpect(status().isOk());
+        assertThat(enStock(codigoA).get("cantidad").asInt()).isEqualTo(12); // 24 - 6 - 6
+        assertThat(enStock(codigoB).get("cantidad").asInt()).isEqualTo(7);
+
+        // Ya llegó: bajar A de 6 a 2 y sacar B del pedido 1 los manda al depósito.
+        mockMvc.perform(put("/api/pedidos/" + pedido1).header("Authorization", admin).contentType("application/json")
+                .content(cuerpo("{\"itemListaId\":%d,\"bultos\":0,\"unidades\":2}".formatted(itemA)))).andExpect(status().isOk());
+        assertThat(enStock(codigoA).get("cantidad").asInt()).isEqualTo(16);
+        assertThat(enStock(codigoB).get("cantidad").asInt()).isEqualTo(10);
+        // Cancelar el pedido 2 devuelve sus 6.
+        mockMvc.perform(post("/api/pedidos/" + pedido2 + "/cancelar").header("Authorization", admin)).andExpect(status().isOk());
+        assertThat(enStock(codigoA).get("cantidad").asInt()).isEqualTo(22);
+        JsonNode movimientos = json(mockMvc.perform(get("/api/stock/" + enStock(codigoA).get("productoId").asLong() + "/movimientos")
+                .header("Authorization", admin)));
+        assertThat(movimientos.get(0).get("motivo").asText()).contains("ya había llegado");
+    }
+
+    @Test
     void laRecepcionConRemitoSacaFaltantesDeLosPedidosYDecideLoQueVinoDeMas() throws Exception {
         long compraId = cerrar().get("id").asLong(); // A: 2 bultos (24) para 13 pedidas; B: 1 bulto (10) para 3
         mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/a-mano").header("Authorization", admin))
@@ -294,8 +319,8 @@ class CompraIT extends AbstractIntegrationTest {
         try (Workbook wb = WorkbookFactory.create(new ByteArrayInputStream(excel))) {
             DataFormatter f = new DataFormatter();
             for (Row r : wb.getSheetAt(0)) {
-                if (r.getRowNum() > 2 && r.getCell(0) != null) {
-                    unidadesPorCodigo.put(f.formatCellValue(r.getCell(0)), f.formatCellValue(r.getCell(4)) + "+" + f.formatCellValue(r.getCell(5)));
+                if (r.getRowNum() > 0) { // como la lista de Mariano Max: Descripción, Presentación, U. x Bulto, PRECIO, Código, PEDIDO, UNIDADES
+                    unidadesPorCodigo.put(f.formatCellValue(r.getCell(4)), f.formatCellValue(r.getCell(5)) + "+" + f.formatCellValue(r.getCell(6)));
                 }
             }
         }
@@ -361,6 +386,88 @@ class CompraIT extends AbstractIntegrationTest {
     private long pedido(String items) throws Exception {
         return json(mockMvc.perform(post("/api/pedidos").header("Authorization", admin).contentType("application/json")
                 .content(cuerpo(items))).andExpect(status().isCreated())).get("id").asLong();
+    }
+
+    @Test
+    void laCompraParaElDepositoLlevaProductosCargadosAManoYTodoEntraAlStock() throws Exception {
+        // Alta a mano: sin código de barras le pone uno interno; con código repetido no deja.
+        JsonNode jabon = json(mockMvc.perform(post("/api/productos").header("Authorization", admin).contentType("application/json")
+                .content("{\"proveedorId\":%d,\"nombre\":\"JABON %s\",\"presentacion\":\"200 g\",\"unidadesPorBulto\":6,\"costoUnitario\":80}"
+                        .formatted(proveedorId, sufijo))).andExpect(status().isCreated()));
+        long jabonId = jabon.get("id").asLong();
+        assertThat(jabon.get("codigoBarras").asText()).isEqualTo("MAN-%06d".formatted(jabonId));
+        assertThat(jabon.get("estadoRevision").asText()).isEqualTo("REVISADO");
+        mockMvc.perform(post("/api/productos").header("Authorization", admin).contentType("application/json")
+                .content("{\"proveedorId\":%d,\"codigoBarras\":\"%s\",\"nombre\":\"Otro\",\"unidadesPorBulto\":1,\"costoUnitario\":1}"
+                        .formatted(proveedorId, codigoA))).andExpect(status().isConflict());
+
+        // La compra: el producto nuevo y uno de la lista de la semana; no toca la compra de la semana.
+        long compraId = json(mockMvc.perform(post("/api/compras/deposito").header("Authorization", admin).contentType("application/json")
+                .content("{\"proveedorId\":%d}".formatted(proveedorId))).andExpect(status().isOk())).get("id").asLong();
+        mockMvc.perform(post("/api/compras/" + compraId + "/confirmar").header("Authorization", admin)).andExpect(status().isBadRequest());
+        String producto = "{\"productoId\":%d,\"bultos\":%d,\"costoUnitario\":%s}";
+        mockMvc.perform(put("/api/compras/" + compraId + "/deposito/productos").header("Authorization", admin).contentType("application/json")
+                .content(producto.formatted(jabonId, 2, "75"))).andExpect(status().isOk());
+        long aceiteId = enLista(codigoA);
+        JsonNode compra = json(mockMvc.perform(put("/api/compras/" + compraId + "/deposito/productos").header("Authorization", admin)
+                .contentType("application/json").content(producto.formatted(aceiteId, 1, "null"))).andExpect(status().isOk()));
+        assertThat(compra.get("deposito").asBoolean()).isTrue();
+        assertThat(compra.get("items")).hasSize(2);
+        assertThat(compra.get("totalCosto").asDouble()).isEqualTo(2 * 6 * 75 + 12 * 100);
+        // Sacar un producto y volver a ponerlo.
+        long itemAceite = 0;
+        for (JsonNode i : compra.get("items")) if (i.get("codigoBarras").asText().equals(codigoA)) itemAceite = i.get("itemListaId").asLong();
+        assertThat(json(mockMvc.perform(delete("/api/compras/" + compraId + "/deposito/productos/" + itemAceite).header("Authorization", admin))
+                .andExpect(status().isOk())).get("items")).hasSize(1);
+        mockMvc.perform(put("/api/compras/" + compraId + "/deposito/productos").header("Authorization", admin).contentType("application/json")
+                .content(producto.formatted(aceiteId, 1, "null"))).andExpect(status().isOk());
+
+        // No aparece en las listas de proveedores ni en la semana; la semana sigue tomando pedidos.
+        assertThat(json(mockMvc.perform(get("/api/listas").header("Authorization", admin))).findValues("estado").stream()
+                .noneMatch(e -> e.asText().equals("DEPOSITO"))).isTrue();
+        assertThat(cerrar().get("items")).hasSize(2);
+
+        // Confirmar, recibir a mano y cerrar: todo al depósito, el producto queda con el costo de la compra.
+        mockMvc.perform(post("/api/compras/" + compraId + "/confirmar").header("Authorization", admin)).andExpect(status().isOk());
+        mockMvc.perform(get("/api/compras/" + compraId + "/excel").header("Authorization", admin)).andExpect(status().isOk());
+        mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/a-mano").header("Authorization", admin)).andExpect(status().isOk());
+        mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/cerrar").header("Authorization", admin)).andExpect(status().isOk());
+        JsonNode enDeposito = enStock("MAN-%06d".formatted(jabonId));
+        assertThat(enDeposito.get("cantidad").asInt()).isEqualTo(12);
+        assertThat(enDeposito.get("costoUnitario").asDouble()).isEqualTo(75.0);
+        assertThat(enStock(codigoA).get("cantidad").asInt()).isEqualTo(12);
+        assertThat(json(mockMvc.perform(get("/api/productos?proveedorId=" + proveedorId).header("Authorization", admin))).findValues("costoUnitario")
+                .stream().map(JsonNode::asDouble).toList()).contains(75.0);
+
+        // El dueño corrige el costo desde Productos: cambia el del depósito y el de la lista de la semana.
+        String edicion = "{\"nombre\":\"%s\",\"unidadesPorBulto\":%d,\"revisado\":true,\"costoUnitario\":%s}";
+        mockMvc.perform(put("/api/productos/" + jabonId).header("Authorization", admin).contentType("application/json")
+                .content(edicion.formatted("JABON " + sufijo, 6, "90"))).andExpect(status().isOk());
+        assertThat(enStock("MAN-%06d".formatted(jabonId)).get("costoUnitario").asDouble()).isEqualTo(90.0);
+        JsonNode aceite = json(mockMvc.perform(put("/api/productos/" + aceiteId).header("Authorization", admin).contentType("application/json")
+                .content(edicion.formatted("ACEITE " + sufijo, 12, "110"))).andExpect(status().isOk()));
+        assertThat(aceite.get("costoUnitario").asDouble()).isEqualTo(110.0);
+        assertThat(enStock(codigoA).get("costoUnitario").asDouble()).isEqualTo(110.0);
+        for (JsonNode i : json(mockMvc.perform(get("/api/listas/" + listaId + "/items").header("Authorization", admin)))) {
+            if (i.get("codigoBarras").asText().equals(codigoA)) assertThat(i.get("costoUnitario").asDouble()).isEqualTo(110.0);
+        }
+    }
+
+    @Test
+    void laCompraParaElDepositoEnBorradorSeDescarta() throws Exception {
+        long compraId = json(mockMvc.perform(post("/api/compras/deposito").header("Authorization", admin).contentType("application/json")
+                .content("{\"proveedorId\":%d}".formatted(proveedorId)))).get("id").asLong();
+        mockMvc.perform(put("/api/compras/" + compraId + "/deposito/productos").header("Authorization", admin).contentType("application/json")
+                .content("{\"productoId\":%d,\"bultos\":1}".formatted(enLista(codigoB)))).andExpect(status().isOk());
+        mockMvc.perform(delete("/api/compras/" + compraId).header("Authorization", admin)).andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/compras/" + compraId).header("Authorization", admin)).andExpect(status().isNotFound());
+    }
+
+    private long enLista(String codigo) throws Exception {
+        for (JsonNode i : json(mockMvc.perform(get("/api/listas/" + listaId + "/items").header("Authorization", admin)))) {
+            if (i.get("codigoBarras").asText().equals(codigo)) return i.get("productoId").asLong();
+        }
+        throw new AssertionError(codigo);
     }
 
     private String cuerpo(String items) {

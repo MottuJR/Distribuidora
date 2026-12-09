@@ -57,8 +57,20 @@ public class ItemPedido {
     @Column(name = "cantidad_total", nullable = false)
     private int cantidadTotal;
 
+    /** El que se cobra: (precioManual o precioLista) menos el descuento. */
     @Column(name = "precio_unitario", nullable = false, precision = 14, scale = 2)
     private BigDecimal precioUnitario;
+
+    /** El que calculó el sistema (costo + margen) al tomarlo o al recalcular. */
+    @Column(name = "precio_lista", nullable = false, precision = 14, scale = 2)
+    private BigDecimal precioLista;
+
+    /** El que puso el dueño solo para este pedido; null = el de lista. */
+    @Column(name = "precio_manual", precision = 14, scale = 2)
+    private BigDecimal precioManual;
+
+    @Column(name = "descuento_porcentaje", nullable = false, precision = 5, scale = 2)
+    private BigDecimal descuentoPorcentaje = BigDecimal.ZERO;
 
     @Column(name = "costo_unitario", nullable = false, precision = 14, scale = 4)
     private BigDecimal costoUnitario;
@@ -77,6 +89,7 @@ public class ItemPedido {
         this.presentacion = itemLista.getPresentacion();
         this.unidadesPorBulto = itemLista.getUnidadesPorBulto();
         this.precioUnitario = precioUnitario;
+        this.precioLista = precioUnitario;
         this.costoUnitario = itemLista.getCostoUnitario();
     }
 
@@ -89,6 +102,7 @@ public class ItemPedido {
         this.presentacion = presentacion;
         this.unidadesPorBulto = unidadesPorBulto;
         this.precioUnitario = precioUnitario;
+        this.precioLista = precioUnitario;
         this.costoUnitario = costoUnitario;
         this.desdeStock = true;
     }
@@ -103,10 +117,42 @@ public class ItemPedido {
         setCantidad(total / unidadesPorBulto, total % unidadesPorBulto);
     }
 
-    /** Recalcular precios: la línea toma el precio de hoy (mismo costo, margen actual). */
-    public void setPrecioUnitario(BigDecimal precioUnitario) {
-        this.precioUnitario = precioUnitario;
+    /**
+     * Recalcular precios: el precio de lista pasa a ser el de hoy (mismo costo, margen actual). Si el dueño le
+     * puso un precio propio lo conserva; el descuento se aplica sobre el nuevo.
+     */
+    /**
+     * Se corrigió cuántas unidades trae el bulto (o si el precio era por caja) del producto de la lista: se
+     * mantienen los bultos y las sueltas que pidió el cliente y se recalculan las unidades y el costo.
+     */
+    public void corregirFormato(int unidadesPorBulto, BigDecimal costoUnitario) {
+        this.unidadesPorBulto = Math.max(1, unidadesPorBulto);
+        this.costoUnitario = costoUnitario;
+        setCantidad(bultos, unidades);
+    }
+
+    public void setPrecioLista(BigDecimal precioLista) {
+        this.precioLista = precioLista;
+        recalcularPrecio();
+    }
+
+    /** Solo el dueño: precio propio para este pedido (null = el de lista) y descuento en % (0 = sin descuento). */
+    public void aplicarPrecioEspecial(BigDecimal precioManual, BigDecimal descuentoPorcentaje) {
+        this.precioManual = precioManual;
+        this.descuentoPorcentaje = descuentoPorcentaje == null ? BigDecimal.ZERO : descuentoPorcentaje;
+        recalcularPrecio();
+    }
+
+    private void recalcularPrecio() {
+        BigDecimal base = precioManual != null ? precioManual : precioLista;
+        this.precioUnitario = base.multiply(BigDecimal.valueOf(100).subtract(descuentoPorcentaje))
+                .divide(BigDecimal.valueOf(100), 2, java.math.RoundingMode.HALF_UP);
         this.subtotal = precioUnitario.multiply(BigDecimal.valueOf(cantidadTotal));
+    }
+
+    /** ¿El dueño le cambió el precio o le hizo descuento? */
+    public boolean tienePrecioEspecial() {
+        return precioManual != null || descuentoPorcentaje.signum() > 0;
     }
 
     public void setCostoUnitario(BigDecimal costoUnitario) {
@@ -132,6 +178,9 @@ public class ItemPedido {
     public int getUnidades() { return unidades; }
     public int getCantidadTotal() { return cantidadTotal; }
     public BigDecimal getPrecioUnitario() { return precioUnitario; }
+    public BigDecimal getPrecioLista() { return precioLista; }
+    public BigDecimal getPrecioManual() { return precioManual; }
+    public BigDecimal getDescuentoPorcentaje() { return descuentoPorcentaje; }
     public BigDecimal getCostoUnitario() { return costoUnitario; }
     public BigDecimal getSubtotal() { return subtotal; }
 }

@@ -37,13 +37,13 @@ public class ReporteService {
     /** Fecha/hora local (Argentina) de una columna TIMESTAMP guardada en UTC. */
     private static final String LOCAL = "((%s AT TIME ZONE 'UTC') AT TIME ZONE 'America/Argentina/Buenos_Aires')";
 
+    /** Lo vendido: líneas de pedidos no cancelados menos las notas de crédito vigentes (vista lineas_venta). */
     private static final String VENTAS = """
-            FROM items_pedido i
-            JOIN pedidos p ON p.id = i.pedido_id
-            WHERE p.estado <> 'CANCELADO' AND %s::date BETWEEN :desde AND :hasta
-            """.formatted(LOCAL.formatted("p.fecha"));
+            FROM lineas_venta v
+            WHERE %s::date BETWEEN :desde AND :hasta
+            """.formatted(LOCAL.formatted("v.fecha"));
 
-    private static final String GANANCIA = "(i.subtotal - i.costo_unitario * i.cantidad_total)";
+    private static final String GANANCIA = "(v.subtotal - v.costo)";
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -70,22 +70,21 @@ public class ReporteService {
         BigDecimal gastado = gastos.stream().map(Grupo::vendido).reduce(BigDecimal.ZERO, BigDecimal::add);
         return new Reporte(desde, hasta, agrupacion, totales(p, cobrado, stock, gastado), serie(p), productos,
                 agrupado(p, "coalesce(cat.nombre, 'Sin categoría')",
-                        "JOIN productos pr ON pr.id = i.producto_id LEFT JOIN categorias cat ON cat.id = pr.categoria_id", 50),
+                        "JOIN productos pr ON pr.id = v.producto_id LEFT JOIN categorias cat ON cat.id = pr.categoria_id", 50),
                 agrupado(p, "prov.nombre",
-                        "JOIN productos pr ON pr.id = i.producto_id JOIN proveedores prov ON prov.id = pr.proveedor_id", 50),
-                agrupado(p, "c.nombre", "JOIN clientes c ON c.id = p.cliente_id", 15),
-                agrupado(p, "u.nombre", "JOIN usuarios u ON u.id = p.vendedor_id", 50),
+                        "JOIN productos pr ON pr.id = v.producto_id JOIN proveedores prov ON prov.id = pr.proveedor_id", 50),
+                agrupado(p, "c.nombre", "JOIN clientes c ON c.id = v.cliente_id", 15),
+                agrupado(p, "coalesce(u.nombre, 'Sin vendedor')", "LEFT JOIN usuarios u ON u.id = v.vendedor_id", 50),
                 cobros, gastos, cambiosDeCosto(p), masBarato(p), stock);
     }
 
     private Totales totales(MapSqlParameterSource p, BigDecimal cobrado, List<EnStock> stock, BigDecimal gastos) {
         return jdbc.queryForObject("""
-                SELECT coalesce(sum(i.subtotal), 0) AS vendido,
-                       coalesce(sum(i.costo_unitario * i.cantidad_total), 0) AS costo,
-                       count(DISTINCT p.id) AS pedidos, count(DISTINCT p.cliente_id) AS clientes,
-                       coalesce(sum(i.cantidad_total), 0) AS unidades
-                """ + "FROM pedidos p JOIN items_pedido i ON i.pedido_id = p.id WHERE p.estado <> 'CANCELADO' AND "
-                + LOCAL.formatted("p.fecha") + "::date BETWEEN :desde AND :hasta", p, (rs, n) -> {
+                SELECT coalesce(sum(v.subtotal), 0) AS vendido,
+                       coalesce(sum(v.costo), 0) AS costo,
+                       count(DISTINCT v.pedido_id) AS pedidos, count(DISTINCT v.cliente_id) AS clientes,
+                       coalesce(sum(v.cantidad_total), 0) AS unidades
+                """ + VENTAS, p, (rs, n) -> {
             BigDecimal vendido = plata(rs, "vendido");
             BigDecimal costo = plata(rs, "costo");
             return new Totales(vendido, costo, vendido.subtract(costo), rs.getLong("pedidos"), rs.getLong("clientes"),
@@ -97,15 +96,15 @@ public class ReporteService {
 
     /** Un punto por día/semana/mes del período, aunque no haya ventas (para que el gráfico no salte). */
     private List<Periodo> serie(MapSqlParameterSource p) {
-        String periodoVenta = "date_trunc(:unidad, " + LOCAL.formatted("p.fecha") + ")::date";
+        String periodoVenta = "date_trunc(:unidad, " + LOCAL.formatted("v.fecha") + ")::date";
         String periodoCobro = "date_trunc(:unidad, " + LOCAL.formatted("c.fecha") + ")::date";
         return jdbc.query("""
                 WITH periodos AS (
                     SELECT generate_series(date_trunc(:unidad, CAST(:desde AS timestamp)), CAST(:hasta AS timestamp),
                                            CAST('1 ' || :unidad AS interval))::date AS inicio
                 ), ventas AS (
-                    SELECT %s AS inicio, sum(i.subtotal) AS vendido, sum(i.costo_unitario * i.cantidad_total) AS costo,
-                           count(DISTINCT p.id) AS pedidos
+                    SELECT %s AS inicio, sum(v.subtotal) AS vendido, sum(v.costo) AS costo,
+                           count(DISTINCT v.pedido_id) AS pedidos
                     %s
                     GROUP BY 1
                 ), cobrado AS (
@@ -138,16 +137,16 @@ public class ReporteService {
     private List<ProductoVendido> productos(MapSqlParameterSource p) {
         return jdbc.query("""
                 SELECT pr.id, pr.nombre, pr.presentacion, prov.nombre AS proveedor, cat.nombre AS categoria,
-                       sum(i.cantidad_total) AS unidades, sum(i.subtotal) AS vendido,
-                       sum(i.costo_unitario * i.cantidad_total) AS costo, count(DISTINCT p.id) AS pedidos,
-                       count(DISTINCT p.cliente_id) AS clientes,
+                       sum(v.cantidad_total) AS unidades, sum(v.subtotal) AS vendido,
+                       sum(v.costo) AS costo, count(DISTINCT v.pedido_id) AS pedidos,
+                       count(DISTINCT v.cliente_id) AS clientes,
                        count(DISTINCT date_trunc('week', %s)) AS semanas
                 %s
                 GROUP BY pr.id, pr.nombre, pr.presentacion, prov.nombre, cat.nombre
                 ORDER BY vendido DESC
                 LIMIT 300
-                """.formatted(LOCAL.formatted("p.fecha"), conJoins("""
-                JOIN productos pr ON pr.id = i.producto_id
+                """.formatted(LOCAL.formatted("v.fecha"), conJoins("""
+                JOIN productos pr ON pr.id = v.producto_id
                 JOIN proveedores prov ON prov.id = pr.proveedor_id
                 LEFT JOIN categorias cat ON cat.id = pr.categoria_id
                 """)), p, (rs, n) -> {
@@ -161,8 +160,8 @@ public class ReporteService {
 
     private List<Grupo> agrupado(MapSqlParameterSource p, String nombre, String joins, int limite) {
         String desdeVentas = conJoins(joins);
-        return jdbc.query("SELECT " + nombre + " AS nombre, sum(i.subtotal) AS vendido, sum(" + GANANCIA + ") AS ganancia, "
-                        + "count(DISTINCT p.id) AS pedidos " + desdeVentas + " GROUP BY 1 ORDER BY vendido DESC LIMIT " + limite,
+        return jdbc.query("SELECT " + nombre + " AS nombre, sum(v.subtotal) AS vendido, sum(" + GANANCIA + ") AS ganancia, "
+                        + "count(DISTINCT v.pedido_id) AS pedidos " + desdeVentas + " GROUP BY 1 ORDER BY vendido DESC LIMIT " + limite,
                 p, (rs, n) -> new Grupo(rs.getString("nombre"), plata(rs, "vendido"), plata(rs, "ganancia"),
                         rs.getLong("pedidos")));
     }
@@ -228,9 +227,9 @@ public class ReporteService {
     private List<MasBarato> masBarato(MapSqlParameterSource p) {
         return jdbc.query("""
                 WITH vendidos AS (
-                    SELECT i.producto_id, sum(i.cantidad_total) AS unidades
+                    SELECT v.producto_id, sum(v.cantidad_total) AS unidades
                     %s
-                    GROUP BY i.producto_id
+                    GROUP BY v.producto_id
                 ), vigentes AS (
                     SELECT pr.id AS producto_id, pr.codigo_barras, pr.nombre, prov.nombre AS proveedor, il.costo_unitario
                     FROM items_lista il
@@ -270,7 +269,7 @@ public class ReporteService {
 
     private Map<Long, Long> unidadesVendidasPorProducto(MapSqlParameterSource p) {
         Map<Long, Long> vendidas = new HashMap<>();
-        jdbc.query("SELECT i.producto_id, sum(i.cantidad_total) AS unidades " + VENTAS + " GROUP BY i.producto_id", p,
+        jdbc.query("SELECT v.producto_id, sum(v.cantidad_total) AS unidades " + VENTAS + " GROUP BY v.producto_id", p,
                 rs -> {
                     vendidas.put(rs.getLong("producto_id"), rs.getLong("unidades"));
                 });

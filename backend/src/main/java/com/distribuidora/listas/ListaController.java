@@ -31,9 +31,12 @@ import java.util.List;
 public class ListaController {
 
     private final ListaService listaService;
+    private final com.distribuidora.pedidos.CorreccionFormatoService correccionFormatoService;
     private final com.distribuidora.clientes.MargenClienteService margenClienteService;
 
-    public ListaController(ListaService listaService, com.distribuidora.clientes.MargenClienteService margenClienteService) {
+    public ListaController(ListaService listaService, com.distribuidora.clientes.MargenClienteService margenClienteService,
+                           com.distribuidora.pedidos.CorreccionFormatoService correccionFormatoService) {
+        this.correccionFormatoService = correccionFormatoService;
         this.margenClienteService = margenClienteService;
         this.listaService = listaService;
     }
@@ -74,7 +77,7 @@ public class ListaController {
     @PutMapping("/listas/{id}/formato")
     public List<ItemListaResponse> confirmarFormato(@PathVariable Long id, @Valid @RequestBody FormatoRequest request,
                                                     Principal principal) {
-        return listaService.confirmarFormato(id, request, principal.getName());
+        return correccionFormatoService.confirmarFormato(id, request, principal.getName());
     }
 
     @PostMapping("/listas/{id}/retirar")
@@ -88,7 +91,7 @@ public class ListaController {
         boolean veCostos = auth.getAuthorities().stream()
                 .anyMatch(a -> a.getAuthority().equals("ROLE_DUENO"));
         // Con cliente: los precios con sus márgenes especiales por proveedor.
-        return listaService.catalogoDeLaSemana(veCostos, margenClienteService.porProveedor(clienteId));
+        return listaService.catalogoDeLaSemana(veCostos, margenClienteService.margenesDe(clienteId));
     }
 
     @GetMapping("/productos/{id}/historial-costos")

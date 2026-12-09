@@ -52,7 +52,7 @@ public class ConsumoService implements DescuentoConsumos {
         if (fecha.isAfter(LocalDate.now().plusDays(1))) {
             throw new ValidacionNegocioException("La fecha no puede ser futura");
         }
-        StockService.PrecioStock enDeposito = stockService.precioDeVenta(request.productoId(), java.util.Map.of());
+        StockService.PrecioStock enDeposito = stockService.precioDeVenta(request.productoId(), com.distribuidora.catalogo.MargenesCliente.NINGUNO);
         ConsumoEmpleado consumo = consumoRepository.save(new ConsumoEmpleado(empleado, enDeposito.producto(), fecha,
                 request.cantidad(), enDeposito.costoUnitario(), empleado.getMargenConsumo(), usuario(emailUsuario)));
         stockService.moverPorConsumo(request.productoId(), -request.cantidad(), consumo.getId(),
@@ -61,6 +61,30 @@ public class ConsumoService implements DescuentoConsumos {
                 empleado.getNombre() + " sacó " + request.cantidad() + " u. de " + consumo.getProducto().getNombre()
                         + " ($" + consumo.getTotal() + ")");
         return ConsumoResponse.from(consumo);
+    }
+
+    /** Lo que hay en el depósito, con lo que le sale a este empleado cada unidad (costo + su margen de consumo). */
+    @Transactional(readOnly = true)
+    public java.util.List<com.distribuidora.empleados.dto.ProductoParaSacar> paraSacar(String email) {
+        Usuario yo = usuarioPorEmail(email);
+        java.math.BigDecimal factor = java.math.BigDecimal.valueOf(100).add(yo.getMargenConsumo());
+        return stockService.disponibles(true, com.distribuidora.catalogo.MargenesCliente.NINGUNO).stream()
+                .map(s -> new com.distribuidora.empleados.dto.ProductoParaSacar(s.productoId(), s.codigoBarras(), s.nombre(),
+                        s.presentacion(), s.cantidad(),
+                        s.costoUnitario().multiply(factor).divide(java.math.BigDecimal.valueOf(100), 2, java.math.RoundingMode.HALF_UP)))
+                .toList();
+    }
+
+    /** El empleado se anota a sí mismo lo que sacó (hoy). */
+    @Transactional
+    public ConsumoResponse registrarMio(String email, ConsumoRequest request) {
+        Usuario yo = usuarioPorEmail(email);
+        return registrar(yo.getId(), new ConsumoRequest(request.productoId(), request.cantidad(), null), email);
+    }
+
+    private Usuario usuarioPorEmail(String email) {
+        return usuarioRepository.findByEmail(email)
+                .orElseThrow(() -> new RecursoNoEncontradoException("Usuario no encontrado: " + email));
     }
 
     /** Fue un error: la mercadería vuelve al depósito. Solo si todavía está pendiente. */

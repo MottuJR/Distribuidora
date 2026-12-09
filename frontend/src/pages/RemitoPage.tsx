@@ -81,7 +81,12 @@ export function RemitoPage() {
                 <td>{formatearCantidad(i.bultos, i.unidades)}</td>
                 <td className="num">{i.cantidadTotal}</td>
                 <td>{i.descripcion}{i.presentacion ? ` ${i.presentacion}` : ''}</td>
-                {conPrecios && <td className="num">{formatearPesos(i.precioUnitario)}</td>}
+                {conPrecios && (
+                  <td className="num">
+                    {formatearPesos(i.precioUnitario)}
+                    {i.descuentoPorcentaje > 0 && <div style={{ fontSize: 11 }}>({i.descuentoPorcentaje}% desc.)</div>}
+                  </td>
+                )}
                 {conPrecios && <td className="num">{formatearPesos(i.subtotal)}</td>}
               </tr>
             ))}

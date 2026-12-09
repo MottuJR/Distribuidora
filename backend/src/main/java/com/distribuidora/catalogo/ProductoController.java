@@ -1,5 +1,8 @@
 package com.distribuidora.catalogo;
 
+import com.distribuidora.catalogo.dto.CrearProductoRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import com.distribuidora.catalogo.dto.ActualizarProductoRequest;
 import com.distribuidora.catalogo.dto.ProductoResponse;
 import com.distribuidora.catalogo.dto.RevisarLoteRequest;
@@ -24,8 +27,11 @@ import java.util.Map;
 public class ProductoController {
 
     private final ProductoService productoService;
+    private final com.distribuidora.pedidos.CorreccionFormatoService correccionFormatoService;
 
-    public ProductoController(ProductoService productoService) {
+    public ProductoController(ProductoService productoService,
+                              com.distribuidora.pedidos.CorreccionFormatoService correccionFormatoService) {
+        this.correccionFormatoService = correccionFormatoService;
         this.productoService = productoService;
     }
 
@@ -44,10 +50,16 @@ public class ProductoController {
         return Map.of("cantidad", productoService.contarARevisar());
     }
 
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public ProductoResponse crear(@Valid @RequestBody CrearProductoRequest request, Principal principal) {
+        return productoService.crear(request, principal.getName());
+    }
+
     @PutMapping("/{id}")
     public ProductoResponse actualizar(@PathVariable Long id, @Valid @RequestBody ActualizarProductoRequest request,
                                        Principal principal) {
-        return productoService.actualizar(id, request, principal.getName());
+        return correccionFormatoService.actualizarProducto(id, request, principal.getName());
     }
 
     @PostMapping("/{id}/aceptar-nombre-proveedor")

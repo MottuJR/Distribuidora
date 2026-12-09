@@ -1,5 +1,6 @@
 package com.distribuidora.stock;
 
+import com.distribuidora.catalogo.MargenesCliente;
 import com.distribuidora.catalogo.PrecioService;
 import com.distribuidora.catalogo.PrecioVenta;
 import com.distribuidora.catalogo.Producto;
@@ -58,10 +59,10 @@ public class StockService {
     /** Todo el depósito (incluye los que quedaron en 0, para ver su historial). */
     @Transactional(readOnly = true)
     public List<StockResponse> listar(boolean incluirCostos) {
-        return listar(incluirCostos, Map.of());
+        return listar(incluirCostos, MargenesCliente.NINGUNO);
     }
 
-    private List<StockResponse> listar(boolean incluirCostos, Map<Long, BigDecimal> margenesCliente) {
+    private List<StockResponse> listar(boolean incluirCostos, MargenesCliente margenesCliente) {
         List<Stock> todos = stockRepository.findTodos();
         Map<Long, Oferta> enLista = listaService.ofertasVigentesDeProductos(todos.stream().map(Stock::getProductoId).toList());
         BigDecimal margenGeneral = configuracionService.margenGeneral();
@@ -70,7 +71,7 @@ public class StockService {
 
     /** Para tomar pedidos: lo que se puede vender del depósito ahora. */
     @Transactional(readOnly = true)
-    public List<StockResponse> disponibles(boolean incluirCostos, Map<Long, BigDecimal> margenesCliente) {
+    public List<StockResponse> disponibles(boolean incluirCostos, MargenesCliente margenesCliente) {
         return listar(incluirCostos, margenesCliente).stream().filter(s -> s.cantidad() > 0).toList();
     }
 
@@ -85,7 +86,7 @@ public class StockService {
 
     /** Precio y costo con que se vende hoy una unidad del depósito (para congelarlos en el pedido). */
     @Transactional(readOnly = true)
-    public PrecioStock precioDeVenta(Long productoId, Map<Long, BigDecimal> margenesCliente) {
+    public PrecioStock precioDeVenta(Long productoId, MargenesCliente margenesCliente) {
         Stock stock = stockRepository.findById(productoId)
                 .orElseThrow(() -> new ValidacionNegocioException("Ese producto no está en el depósito"));
         Oferta oferta = listaService.ofertasVigentesDeProductos(List.of(productoId)).get(productoId);
@@ -110,6 +111,20 @@ public class StockService {
     }
 
     /**
+     * Se sacaron unidades de la lista de un pedido cuando la mercadería ya había llegado (compra recibida):
+     * están en el depósito, así que entran al stock al costo de la línea.
+     */
+    @Transactional
+    public void ingresarDesdePedido(Producto producto, int unidades, BigDecimal costoUnitario, int unidadesPorBulto,
+                                    String presentacion, Long pedidoId, String emailUsuario) {
+        if (unidades <= 0) return;
+        Stock stock = stockRepository.findParaMover(producto.getId())
+                .orElseGet(() -> new Stock(producto, costoUnitario, unidadesPorBulto, presentacion));
+        mover(stock, unidades, TipoMovimientoStock.PEDIDO, null, pedidoId,
+                "Sacado del pedido N° " + pedidoId + " (la mercadería ya había llegado)", emailUsuario);
+    }
+
+    /**
      * Para pedidos: delta negativo = el pedido se lleva unidades; positivo = las devuelve (se bajó la
      * cantidad, se quitó la línea o se canceló el pedido). No deja vender más de lo que hay.
      */
@@ -124,6 +139,23 @@ public class StockService {
         }
         mover(stock, delta, TipoMovimientoStock.PEDIDO, null, pedidoId,
                 delta < 0 ? "Vendido en el pedido N° " + pedidoId : "Devuelto del pedido N° " + pedidoId, emailUsuario);
+    }
+
+    /**
+     * Nota de crédito: lo que devolvió el cliente vuelve al depósito (delta positivo) o, si se anula la nota, sale
+     * (negativo, solo si todavía está). Si el producto no tenía stock, entra con el costo con que se le vendió.
+     */
+    @Transactional
+    public void moverPorDevolucion(Producto producto, int delta, BigDecimal costoUnitario, int unidadesPorBulto,
+                                   String presentacion, Long pedidoId, String motivo, String emailUsuario) {
+        if (delta == 0) return;
+        Stock stock = stockRepository.findParaMover(producto.getId())
+                .orElseGet(() -> new Stock(producto, costoUnitario, unidadesPorBulto, presentacion));
+        if (stock.getCantidad() + delta < 0) {
+            throw new ValidacionNegocioException("De " + producto.getNombre() + " quedan " + stock.getCantidad()
+                    + " u. en el depósito: lo devuelto ya se usó");
+        }
+        mover(stock, delta, TipoMovimientoStock.DEVOLUCION, null, pedidoId, motivo, emailUsuario);
     }
 
     /**
@@ -186,7 +218,14 @@ public class StockService {
                         + request.cantidad() + " u., " + request.tipo().etiqueta()
                         + " (" + request.motivo().trim() + ")");
         Oferta oferta = listaService.ofertasVigentesDeProductos(List.of(productoId)).get(productoId);
-        return response(stock, oferta, configuracionService.margenGeneral(), incluirCostos, Map.of());
+        return response(stock, oferta, configuracionService.margenGeneral(), incluirCostos, MargenesCliente.NINGUNO);
+    }
+
+    /** El dueño corrigió el costo del producto: lo que hay en el depósito pasa a ese costo (y a ese precio de venta). */
+    @Transactional
+    public void cambiarCosto(Long productoId, BigDecimal costoUnitario) {
+        stockRepository.findParaMover(productoId)
+                .ifPresent(s -> s.actualizarDatos(costoUnitario, s.getUnidadesPorBulto(), s.getPresentacion()));
     }
 
     private MovimientoStock mover(Stock stock, int delta, TipoMovimientoStock tipo, Long compraId, Long pedidoId, String motivo,
@@ -198,7 +237,7 @@ public class StockService {
     }
 
     private StockResponse response(Stock s, Oferta oferta, BigDecimal margenGeneral, boolean incluirCostos,
-                                   Map<Long, BigDecimal> margenesCliente) {
+                                   MargenesCliente margenesCliente) {
         Producto p = s.getProducto();
         PrecioVenta precio = precio(s, oferta, margenGeneral, margenesCliente);
         BigDecimal valor = s.getCostoUnitario().multiply(BigDecimal.valueOf(s.getCantidad())).setScale(2, RoundingMode.HALF_UP);
@@ -209,7 +248,7 @@ public class StockService {
     }
 
     /** Si viene en la lista de la semana, ese precio; si no, el costo con que entró más el margen actual. */
-    private PrecioVenta precio(Stock s, Oferta oferta, BigDecimal margenGeneral, Map<Long, BigDecimal> margenesCliente) {
+    private PrecioVenta precio(Stock s, Oferta oferta, BigDecimal margenGeneral, MargenesCliente margenesCliente) {
         if (oferta != null) {
             return precioService.calcular(s.getProducto(), oferta.item().getCostoUnitario(), s.getUnidadesPorBulto(), margenGeneral,
                     margenesCliente);

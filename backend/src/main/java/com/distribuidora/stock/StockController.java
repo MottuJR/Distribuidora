@@ -41,7 +41,7 @@ public class StockController {
                                            Authentication auth) {
         boolean veCostos = auth.getAuthorities().stream()
                 .anyMatch(a -> a.getAuthority().equals("ROLE_DUENO"));
-        return stockService.disponibles(veCostos, margenClienteService.porProveedor(clienteId));
+        return stockService.disponibles(veCostos, margenClienteService.margenesDe(clienteId));
     }
 
     @GetMapping("/{productoId}/movimientos")

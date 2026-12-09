@@ -37,7 +37,9 @@ public record CompraResponse(
         List<SinProducto> sinProducto,
         List<FaltanteResponse> faltantes,
         /** El proveedor vende por unidad: se pueden comprar unidades sueltas. */
-        boolean vendeSuelto
+        boolean vendeSuelto,
+        /** Compra para el depósito: productos cargados a mano, no de la lista de la semana; todo va al stock. */
+        boolean deposito
 ) {
 
 

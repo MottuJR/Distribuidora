@@ -16,6 +16,10 @@ export interface ActualizarProductoPayload {
   categoriaId: number | null;
   margenPorcentaje: number | null;
   revisado: boolean;
+  /** Solo productos de listas en PDF: el precio de la lista es por caja; si cambia se corrigen la lista y los pedidos pendientes. */
+  precioPorBulto?: boolean | null;
+  /** Costo por unidad: cambia también el de la lista de esta semana y el del depósito; el precio se recalcula con el margen. */
+  costoUnitario?: number | null;
 }
 
 export async function buscarProductos(filtro: FiltroProductos): Promise<Producto[]> {
@@ -41,4 +45,20 @@ export async function revisarLote(productoIds: number[], categoriaId: number | n
 
 export async function historialCostos(productoId: number): Promise<HistorialCosto[]> {
   return (await apiClient.get<HistorialCosto[]>(`/api/productos/${productoId}/historial-costos`)).data;
+}
+
+export interface CrearProductoPayload {
+  proveedorId: number;
+  codigoBarras?: string | null;
+  nombre: string;
+  presentacion?: string | null;
+  unidadesPorBulto: number;
+  costoUnitario: number;
+  categoriaId?: number | null;
+  margenPorcentaje?: number | null;
+}
+
+/** Alta a mano (sin código de barras, el sistema le pone uno interno MAN-…). */
+export async function crearProducto(payload: CrearProductoPayload): Promise<Producto> {
+  return (await apiClient.post<Producto>('/api/productos', payload)).data;
 }

@@ -1,19 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Button, Card, Checkbox, Col, DatePicker, Divider, Flex, Form, Input, InputNumber, Modal, Radio, Row, Select, Space, Statistic, Switch,
-  Table, Tag, Tooltip, Typography, message,
+  Table, Tag, Tooltip, Typography, Upload, message,
 } from 'antd';
-import { EditOutlined, PlusOutlined, StopOutlined } from '@ant-design/icons';
+import { EditOutlined, PaperClipOutlined, PlusOutlined, StopOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useSearchParams } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
 import {
-  MEDIOS_GASTO, TIPOS_PAGO, actualizarGasto, anularGasto, buscarGastos, crearCategoriaGasto, crearGasto, listarCategoriasGasto,
+  MEDIOS_GASTO, TIPOS_PAGO, actualizarGasto, adjuntarComprobanteGasto, anularGasto, buscarGastos, crearCategoriaGasto, crearGasto, listarCategoriasGasto,
   type CategoriaGasto, type Gasto, type MedioGasto, type TipoPago,
 } from '../api/gastos';
 import { cuentaDeEmpleado, listarEmpleados, type Consumo, type Empleado } from '../api/empleados';
-import { listarCuentas } from '../api/cobros';
+import { abrirComprobante, listarCuentas } from '../api/cobros';
 import { mensajeDeError } from '../api/client';
 import { ItemMovil } from '../components/ItemMovil';
 import { useEsCelular } from '../hooks/useEsCelular';
@@ -50,6 +50,8 @@ export function GastosPage() {
   const medio = Form.useWatch('medio', form);
   const [guardando, setGuardando] = useState(false);
   const [nuevaCategoria, setNuevaCategoria] = useState('');
+  // Comprobante elegido en el formulario: se sube después de guardar el gasto.
+  const [archivo, setArchivo] = useState<File | null>(null);
 
   const [anulando, setAnulando] = useState<Gasto | null>(null);
   const [motivo, setMotivo] = useState('');
@@ -98,6 +100,7 @@ export function GastosPage() {
     setParams({}, { replace: true });
     setEditando(null);
     const nombre = empleados.find((e) => e.id === pagar)?.nombre ?? '';
+    setArchivo(null);
     form.setFieldsValue({
       fecha: dayjs(), categoriaId: sueldos.id, descripcion: `Sueldo ${nombre}`.trim(), monto: undefined, medio: 'EFECTIVO',
       cuentaId: undefined, empleadoId: pagar, tipoPago: 'SUELDO', consumoIds: [],
@@ -125,6 +128,7 @@ export function GastosPage() {
 
   function abrir(g: Gasto | null) {
     setEditando(g);
+    setArchivo(null);
     form.setFieldsValue(g
       ? {
         fecha: dayjs(g.fecha), categoriaId: g.categoriaId, descripcion: g.descripcion, monto: g.monto, medio: g.medio,
@@ -148,8 +152,14 @@ export function GastosPage() {
       consumoIds: esSueldo && !editando ? v.consumoIds ?? [] : [],
     };
     try {
-      if (editando) await actualizarGasto(editando.id, payload);
-      else await crearGasto(payload);
+      const guardado = editando ? await actualizarGasto(editando.id, payload) : await crearGasto(payload);
+      if (archivo && v.medio === 'TRANSFERENCIA') {
+        try {
+          await adjuntarComprobanteGasto(guardado.id, archivo);
+        } catch (err) {
+          message.error(mensajeDeError(err, 'Se guardó el gasto, pero no se pudo subir el comprobante'));
+        }
+      }
       message.success(editando ? 'Gasto actualizado' : 'Gasto cargado');
       setModalAbierto(false);
       cargar();
@@ -184,6 +194,33 @@ export function GastosPage() {
       message.error(mensajeDeError(err, 'No se pudo anular el gasto'));
     }
   }
+
+  async function subirComprobante(g: Gasto, f: File) {
+    try {
+      await adjuntarComprobanteGasto(g.id, f);
+      message.success('Comprobante adjuntado');
+      cargar();
+    } catch (err) {
+      message.error(mensajeDeError(err, 'No se pudo subir el comprobante'));
+    }
+  }
+
+  // Ver el comprobante si tiene; si es una transferencia sin comprobante, adjuntarlo ahí mismo.
+  const comprobante = (g: Gasto) => g.comprobanteId != null ? (
+    <Tooltip title="Ver comprobante">
+      <Button type="text" icon={<PaperClipOutlined />}
+        onClick={(e) => { e.stopPropagation(); abrirComprobante(g.comprobanteId!).catch(() => message.error('No se pudo abrir el comprobante')); }} />
+    </Tooltip>
+  ) : g.medio === 'TRANSFERENCIA' && !g.anulado && (
+    <span onClick={(e) => e.stopPropagation()}>
+      <Upload accept="image/*,application/pdf" maxCount={1} showUploadList={false}
+        beforeUpload={(f) => { subirComprobante(g, f); return false; }}>
+        <Tooltip title="Adjuntar comprobante">
+          <Button type="text" icon={<PaperClipOutlined />} style={{ opacity: 0.45 }} />
+        </Tooltip>
+      </Upload>
+    </span>
+  );
 
   const acciones = (g: Gasto) => !g.anulado && (
     <Space size={0}>
@@ -230,7 +267,7 @@ export function GastosPage() {
       title: 'Estado',
       render: (_, g) => (g.anulado ? <Tooltip title={g.motivoAnulacion}><Tag color="red">Anulado</Tag></Tooltip> : null),
     },
-    { width: 90, render: (_, g) => acciones(g) },
+    { width: 130, render: (_, g) => <Flex>{comprobante(g)}{acciones(g)}</Flex> },
   ];
 
   return (
@@ -269,6 +306,7 @@ export function GastosPage() {
                   + (g.descuentoConsumos > 0 ? ` · en mano ${formatearPesos(g.enMano)}` : '')}
                 accion={<Flex align="center">
                   <Typography.Text strong delete={g.anulado}>{formatearPesos(g.monto)}</Typography.Text>
+                  {comprobante(g)}
                   {!g.anulado && <Button type="text" danger icon={<StopOutlined />}
                     onClick={(e) => { e.stopPropagation(); setAnulando(g); setMotivo(''); }} />}
                 </Flex>} />
@@ -358,6 +396,22 @@ export function GastosPage() {
             <Form.Item name="cuentaId" label="Desde qué cuenta (opcional)">
               <Select allowClear placeholder="Cuenta" options={cuentas.map((c) => ({ value: c.id, label: c.nombre }))} />
             </Form.Item>
+          )}
+          {medio === 'TRANSFERENCIA' && (
+            <Flex gap={8} wrap align="center">
+              <Upload accept="image/*,application/pdf" maxCount={1} showUploadList={false}
+                beforeUpload={(f) => { setArchivo(f); return false; }}>
+                <Button icon={<PaperClipOutlined />} type={archivo ? 'primary' : 'default'} ghost={!!archivo}>
+                  {archivo ? archivo.name.slice(0, 24)
+                    : editando?.comprobanteId ? 'Reemplazar comprobante' : 'Comprobante (opcional)'}
+                </Button>
+              </Upload>
+              {editando?.comprobanteId != null && !archivo && (
+                <Button type="link" onClick={() => abrirComprobante(editando.comprobanteId!).catch(() => message.error('No se pudo abrir el comprobante'))}>
+                  Ver el actual
+                </Button>
+              )}
+            </Flex>
           )}
         </Form>
       </Modal>

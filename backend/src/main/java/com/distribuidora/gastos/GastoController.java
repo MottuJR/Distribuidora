@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -49,6 +50,11 @@ public class GastoController {
     @PutMapping("/gastos/{id}")
     public GastoResponse actualizar(@PathVariable Long id, @Valid @RequestBody GastoRequest request, Principal principal) {
         return gastoService.actualizar(id, request, principal.getName());
+    }
+
+    @PostMapping("/gastos/{id}/comprobante")
+    public GastoResponse adjuntarComprobante(@PathVariable Long id, @RequestParam MultipartFile archivo, Principal principal) {
+        return gastoService.adjuntarComprobante(id, archivo, principal.getName());
     }
 
     @PostMapping("/gastos/{id}/anular")

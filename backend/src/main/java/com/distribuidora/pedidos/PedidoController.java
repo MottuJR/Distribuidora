@@ -44,8 +44,8 @@ public class PedidoController {
 
     /** Lo pedido en la semana por producto, pasado a bultos (para ver los bultos abiertos). */
     @GetMapping("/bultos")
-    public List<BultoConsolidado> bultosDeLaSemana() {
-        return pedidoService.bultosDeLaSemana();
+    public List<BultoConsolidado> bultosDeLaSemana(Principal principal) {
+        return pedidoService.bultosDeLaSemana(principal.getName());
     }
 
     @GetMapping("/{id}")
@@ -76,6 +76,19 @@ public class PedidoController {
      * Solo el dueño: qué precio tendría hoy cada línea del pedido pendiente (márgenes actuales, incluido el
      * especial del cliente). No guarda nada: se aplica al guardar el pedido con recalcularPrecios = true.
      */
+    @PostMapping("/{id}/roturas")
+    @PreAuthorize("hasAnyRole('DUENO', 'VENDEDOR')")
+    public PedidoResponse registrarRotura(@PathVariable Long id, @Valid @RequestBody com.distribuidora.pedidos.dto.RoturaRequest request,
+                                          Principal principal) {
+        return pedidoService.registrarRotura(id, request, principal.getName());
+    }
+
+    @PostMapping("/roturas/{roturaId}/deshacer")
+    @PreAuthorize("hasRole('DUENO')")
+    public PedidoResponse deshacerRotura(@PathVariable Long roturaId, Principal principal) {
+        return pedidoService.deshacerRotura(roturaId, principal.getName());
+    }
+
     @GetMapping("/{id}/precios-actuales")
     @PreAuthorize("hasRole('DUENO')")
     public List<com.distribuidora.pedidos.dto.PrecioActualResponse> preciosActuales(@PathVariable Long id) {

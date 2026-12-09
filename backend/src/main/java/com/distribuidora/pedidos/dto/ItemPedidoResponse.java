@@ -19,7 +19,11 @@ public record ItemPedidoResponse(
         int unidades,
         int cantidadTotal,
         BigDecimal precioUnitario,
-        BigDecimal subtotal
+        BigDecimal subtotal,
+        /** El que calculó el sistema; precioManual (o null) y el descuento los pone el dueño solo para este pedido. */
+        BigDecimal precioLista,
+        BigDecimal precioManual,
+        BigDecimal descuentoPorcentaje
 ) {
 
     public static ItemPedidoResponse from(ItemPedido i) {
@@ -27,6 +31,6 @@ public record ItemPedidoResponse(
                 i.getProducto().getId(), i.isDesdeStock(),
                 i.getProducto().getCodigoBarras(), i.getProducto().getProveedor().getNombre(), i.getDescripcion(),
                 i.getPresentacion(), i.getUnidadesPorBulto(), i.getBultos(), i.getUnidades(), i.getCantidadTotal(),
-                i.getPrecioUnitario(), i.getSubtotal());
+                i.getPrecioUnitario(), i.getSubtotal(), i.getPrecioLista(), i.getPrecioManual(), i.getDescuentoPorcentaje());
     }
 }

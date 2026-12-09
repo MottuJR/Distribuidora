@@ -26,7 +26,9 @@ public record ProductoResponse(
         BigDecimal precioUnitario,
         BigDecimal precioBulto,
         EstadoRevision estadoRevision,
-        boolean activo
+        boolean activo,
+        /** Listas en PDF: el precio que manda el proveedor es por caja; null = no es de una lista en PDF. */
+        Boolean precioPorBulto
 ) {
 
     public static ProductoResponse from(Producto p, PrecioVenta precio) {
@@ -49,6 +51,7 @@ public record ProductoResponse(
                 precio.precioUnitario(),
                 precio.precioBulto(),
                 p.getEstadoRevision(),
-                p.isActivo());
+                p.isActivo(),
+                p.getPrecioPorBulto());
     }
 }

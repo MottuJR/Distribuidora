@@ -194,9 +194,9 @@ export function PedidosPage() {
           <Table columns={columnas} dataSource={pedidos} rowKey="id" loading={cargando} pagination={{ pageSize: 50 }} />
         )}
       </Card>
-      <div style={{ marginTop: 16 }}>
+      <Flex vertical gap={16} style={{ marginTop: 16 }}>
         <BultosAbiertos filas={bultos} cargando={cargandoBultos} />
-      </div>
+      </Flex>
       <CobroModal
         abierto={cobrando != null}
         cliente={cobrando && { id: cobrando.clienteId, nombre: cobrando.clienteNombre }}

@@ -1,6 +1,8 @@
 package com.distribuidora.compras;
 
 import com.distribuidora.compras.dto.BultosRequest;
+import com.distribuidora.compras.dto.NuevaCompraDepositoRequest;
+import com.distribuidora.compras.dto.ProductoDepositoRequest;
 import com.distribuidora.compras.dto.CompraResponse;
 import com.distribuidora.compras.dto.FaltanteRequest;
 import com.distribuidora.compras.dto.RecepcionRequest;
@@ -54,6 +56,22 @@ public class CompraController {
     @PostMapping("/cerrar/{listaId}")
     public CompraResponse cerrar(@PathVariable Long listaId, Principal principal) {
         return compraService.cerrar(listaId, principal.getName());
+    }
+
+    @PostMapping("/deposito")
+    public CompraResponse nuevaParaDeposito(@Valid @RequestBody NuevaCompraDepositoRequest request, Principal principal) {
+        return compraService.nuevaParaDeposito(request.proveedorId(), principal.getName());
+    }
+
+    @PutMapping("/{id}/deposito/productos")
+    public CompraResponse guardarProductoDeposito(@PathVariable Long id, @Valid @RequestBody ProductoDepositoRequest request,
+                                                  Principal principal) {
+        return compraService.guardarProductoDeposito(id, request, principal.getName());
+    }
+
+    @DeleteMapping("/{id}/deposito/productos/{itemListaId}")
+    public CompraResponse quitarProductoDeposito(@PathVariable Long id, @PathVariable Long itemListaId, Principal principal) {
+        return compraService.quitarProductoDeposito(id, itemListaId, principal.getName());
     }
 
     @GetMapping("/{id}")

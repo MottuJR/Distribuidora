@@ -3,17 +3,19 @@ import {
   Button, Card, Checkbox, Divider, Drawer, Flex, Form, Input, InputNumber, Modal, Select, Space, Statistic, Switch, Table, Tabs, Tag, Tooltip, Typography,
   message,
 } from 'antd';
-import { DeleteOutlined, DollarOutlined, EditOutlined, PlusOutlined, ProfileOutlined, SearchOutlined } from '@ant-design/icons';
+import { DeleteOutlined, DollarOutlined, EditOutlined, FileExcelOutlined, PlusOutlined, ProfileOutlined, SearchOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { useNavigate } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
 import { CobroModal } from '../components/CobroModal';
+import { NotaCreditoModal } from '../components/NotaCreditoModal';
 import { ItemMovil } from '../components/ItemMovil';
 import { useEsCelular } from '../hooks/useEsCelular';
 import {
   actualizarCliente, crearCliente, guardarMargenesDeCliente, listarClientes, margenesDeCliente, type ClientePayload,
 } from '../api/clientes';
 import { listarProveedores } from '../api/proveedores';
+import { listarCategorias } from '../api/categorias';
 import { buscarPedidos } from '../api/pedidos';
 import { cuentaCorriente, saldosClientes } from '../api/cobros';
 import { mensajeDeError } from '../api/client';
@@ -21,8 +23,10 @@ import { useAuth } from '../auth/AuthContext';
 import { ESTADOS_PEDIDO, type Proveedor, type Cliente, type CuentaCorriente, type MovimientoCuenta, type EstadoPedido, type Pedido } from '../types';
 import { formatearFecha, formatearPesos, normalizar } from '../utils/formato';
 
-/** En un cobro, quién cobró; en un pedido, quién lo vendió. */
-const quien = (m: MovimientoCuenta) => (m.tipo === 'COBRO' ? 'Cobró ' : 'Vendió ') + m.usuarioNombre;
+/** En un cobro, quién cobró; en un pedido, quién lo vendió; en una nota de crédito, quién la hizo. */
+const quien = (m: MovimientoCuenta) => ({ COBRO: 'Cobró ', PEDIDO: 'Vendió ', NOTA_CREDITO: 'Hizo ' })[m.tipo] + m.usuarioNombre;
+/** La nota de crédito se abre en otra pestaña para verla, imprimirla o anularla. */
+const abrirNota = (m: MovimientoCuenta) => window.open(`/notas-credito/${m.referenciaId}`, '_blank');
 /** Un cobro anulado queda tachado, con el motivo al pasar el mouse (o tocar), y no cuenta en el saldo. */
 const descripcion = (m: MovimientoCuenta) => m.anulado ? (
   <>
@@ -59,9 +63,12 @@ export function ClientesPage() {
   // Márgenes especiales por proveedor (solo el dueño): ej. EMACOR 2% en Mariano Max.
   const esDueno = hasRole('DUENO');
   const [proveedores, setProveedores] = useState<Proveedor[]>([]);
-  const [margenes, setMargenes] = useState<{ proveedorId?: number; margenPorcentaje: number | null }[]>([]);
+  const [categorias, setCategorias] = useState<{ id: number; nombre: string }[]>([]);
+  // Cada margen especial apunta a "P:<proveedorId>" o "C:<categoriaId>".
+  const [margenes, setMargenes] = useState<{ clave?: string; margenPorcentaje: number | null }[]>([]);
   useEffect(() => {
     if (esDueno) listarProveedores().then(setProveedores).catch(() => undefined);
+    if (esDueno) listarCategorias().then(setCategorias).catch(() => undefined);
   }, [esDueno]);
 
   // Ficha del cliente: cuenta corriente + pedidos.
@@ -69,6 +76,7 @@ export function ClientesPage() {
   const [cuenta, setCuenta] = useState<CuentaCorriente | null>(null);
   const [pedidos, setPedidos] = useState<Pedido[] | null>(null);
   const [cobrando, setCobrando] = useState(false);
+  const [haciendoNota, setHaciendoNota] = useState(false);
 
   const cargar = useCallback(() => {
     Promise.all([listarClientes(), saldosClientes()])
@@ -111,25 +119,31 @@ export function ClientesPage() {
     form.setFieldsValue(cliente ?? { activo: true });
     setMargenes([]);
     if (esDueno && cliente) {
-      margenesDeCliente(cliente.id).then(setMargenes).catch(() => undefined);
+      margenesDeCliente(cliente.id)
+        .then((ms) => setMargenes(ms.map((m) => ({
+          clave: m.categoriaId != null ? `C:${m.categoriaId}` : `P:${m.proveedorId}`, margenPorcentaje: m.margenPorcentaje,
+        }))))
+        .catch(() => undefined);
     }
     setModalAbierto(true);
   }
 
   async function guardar() {
     const values = await form.validateFields();
-    const incompletos = margenes.some((m) => !m.proveedorId || m.margenPorcentaje == null);
+    const incompletos = margenes.some((m) => !m.clave || m.margenPorcentaje == null);
     if (esDueno && incompletos) {
-      message.warning('Completá el proveedor y el margen de cada margen especial (o sacalo)');
+      message.warning('Completá a qué va y el margen de cada margen especial (o sacalo)');
       return;
     }
     setGuardando(true);
     try {
       const guardado = editando ? await actualizarCliente(editando.id, values) : await crearCliente(values);
       if (esDueno) {
-        await guardarMargenesDeCliente(guardado.id, margenes.map((m) => ({
-          proveedorId: m.proveedorId!, margenPorcentaje: m.margenPorcentaje!,
-        })));
+        await guardarMargenesDeCliente(guardado.id, margenes.map((m) => {
+          const id = Number(m.clave!.slice(2));
+          const deCategoria = m.clave!.startsWith('C:');
+          return { proveedorId: deCategoria ? null : id, categoriaId: deCategoria ? id : null, margenPorcentaje: m.margenPorcentaje! };
+        }));
       }
       if (ficha?.id === guardado.id) setFicha(guardado);
       message.success('Cliente guardado');
@@ -207,6 +221,9 @@ export function ClientesPage() {
             <Button icon={<EditOutlined />} aria-label="Editar cliente" onClick={() => ficha && abrir(ficha)}>
               {esCelular ? null : 'Editar'}
             </Button>
+            {esDueno && (
+              <Button icon={<FileExcelOutlined />} onClick={() => setHaciendoNota(true)}>{esCelular ? 'N. crédito' : 'Nota de crédito'}</Button>
+            )}
             <Button type="primary" icon={<DollarOutlined />} onClick={() => setCobrando(true)}>{esCelular ? 'Cobrar' : 'Registrar cobro'}</Button>
           </Space>
         )}>
@@ -216,6 +233,9 @@ export function ClientesPage() {
             {/* El vendedor solo necesita saber si debe o tiene a favor; los totales históricos son del dueño. */}
             {!hasRole('VENDEDOR') && <Statistic title="Entregado" value={formatearPesos(cuenta.saldo.totalEntregado)} />}
             {!hasRole('VENDEDOR') && <Statistic title="Cobrado" value={formatearPesos(cuenta.saldo.totalCobrado)} />}
+            {!hasRole('VENDEDOR') && cuenta.saldo.totalNotasCredito > 0 && (
+              <Statistic title="Notas de crédito" value={formatearPesos(cuenta.saldo.totalNotasCredito)} />
+            )}
           </Flex>
         )}
         <Tabs
@@ -225,7 +245,8 @@ export function ClientesPage() {
               label: 'Cuenta corriente',
               children: esCelular ? (
                 (cuenta?.movimientos ?? []).map((m) => (
-                  <ItemMovil key={m.tipo + m.referenciaId} titulo={descripcion(m)}
+                  <ItemMovil key={m.tipo + m.referenciaId + (m.anulado ? 'A' : '')} titulo={descripcion(m)}
+                    onClick={m.tipo === 'NOTA_CREDITO' && esDueno ? () => abrirNota(m) : undefined}
                     detalle={`${formatearFecha(m.fecha)} · ${quien(m)}`}
                     accion={<Flex vertical align="end">
                       {m.debe ? <Typography.Text>+{formatearPesos(m.debe)}</Typography.Text>
@@ -234,7 +255,9 @@ export function ClientesPage() {
                     </Flex>} />
                 ))
               ) : (
-                <Table size="small" rowKey={(m) => m.tipo + m.referenciaId} loading={cuenta == null}
+                <Table size="small" rowKey={(m) => m.tipo + m.referenciaId + (m.anulado ? 'A' : '')} loading={cuenta == null}
+                  onRow={(m) => (m.tipo === 'NOTA_CREDITO' && esDueno
+                    ? { onClick: () => abrirNota(m), style: { cursor: 'pointer' }, title: 'Ver, imprimir o anular' } : {})}
                   dataSource={cuenta?.movimientos ?? []} pagination={{ pageSize: 20 }}
                   locale={{ emptyText: 'Sin movimientos' }}
                   columns={[
@@ -277,6 +300,16 @@ export function ClientesPage() {
         />
       </Drawer>
 
+      {ficha && esDueno && (
+        <NotaCreditoModal open={haciendoNota} clienteId={ficha.id} clienteNombre={ficha.nombre}
+          onCerrar={() => setHaciendoNota(false)}
+          onCreada={() => {
+            setHaciendoNota(false);
+            cargarFicha(ficha);
+            cargar();
+          }} />
+      )}
+
       <CobroModal
         abierto={cobrando}
         cliente={ficha}
@@ -313,21 +346,27 @@ export function ClientesPage() {
         {esDueno && (
           <>
             <Divider style={{ margin: '12px 0' }} />
-            <Typography.Text strong>Margen especial por proveedor</Typography.Text>
+            <Typography.Text strong>Margen especial</Typography.Text>
             <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 8 }}>
-              A este cliente, todo lo de ese proveedor se le vende al costo más este margen, en lugar del margen del
-              producto, la categoría o el general. Sin ninguno, paga los precios normales.
+              A este cliente se le vende al costo más este margen, en lugar del margen del producto, la categoría o el
+              general. Por proveedor vale para toda su lista; por categoría, para esos productos de cualquier proveedor, y
+              gana sobre el del proveedor (ej. Mariano Max 2% y Sodas 3%: las sodas van al 3%). Sin ninguno, paga los
+              precios normales.
             </Typography.Paragraph>
             {margenes.map((m, i) => (
               <Flex key={i} gap={8} align="center" style={{ marginBottom: 8 }}>
                 <Select
-                  placeholder="Proveedor"
-                  style={{ flex: 1 }}
-                  value={m.proveedorId}
-                  options={proveedores
-                    .filter((p) => p.id === m.proveedorId || !margenes.some((o) => o.proveedorId === p.id))
-                    .map((p) => ({ value: p.id, label: p.nombre }))}
-                  onChange={(v) => setMargenes(margenes.map((o, j) => (j === i ? { ...o, proveedorId: v } : o)))}
+                  placeholder="Proveedor o categoría"
+                  style={{ flex: 1, minWidth: 0 }}
+                  showSearch
+                  optionFilterProp="label"
+                  value={m.clave}
+                  options={[
+                    { label: 'Proveedor (toda la lista)', title: 'proveedores', options: proveedores.map((p) => ({ value: `P:${p.id}`, label: p.nombre })) },
+                    { label: 'Categoría', title: 'categorias', options: categorias.map((c) => ({ value: `C:${c.id}`, label: c.nombre })) },
+                  ].map((g) => ({ ...g, options: g.options.filter((o) => o.value === m.clave || !margenes.some((x) => x.clave === o.value)) }))
+                    .filter((g) => g.options.length > 0)}
+                  onChange={(v: string) => setMargenes(margenes.map((o, j) => (j === i ? { ...o, clave: v } : o)))}
                 />
                 <InputNumber
                   min={0} max={1000} precision={2} suffix="%" style={{ width: 110 }} placeholder="Margen"
@@ -338,7 +377,7 @@ export function ClientesPage() {
                   onClick={() => setMargenes(margenes.filter((_, j) => j !== i))} />
               </Flex>
             ))}
-            {margenes.length < proveedores.length && (
+            {margenes.length < proveedores.length + categorias.length && (
               <Button size="small" icon={<PlusOutlined />}
                 onClick={() => setMargenes([...margenes, { margenPorcentaje: null }])}>
                 Agregar margen especial

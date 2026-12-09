@@ -15,6 +15,8 @@ import com.distribuidora.listas.ListaService;
 import com.distribuidora.listas.Oferta;
 import com.distribuidora.pedidos.dto.BultoConsolidado;
 import com.distribuidora.pedidos.dto.FaltanteResponse;
+import com.distribuidora.pedidos.dto.RoturaRequest;
+import com.distribuidora.pedidos.dto.RoturaResponse;
 import com.distribuidora.pedidos.dto.ItemPedidoRequest;
 import com.distribuidora.pedidos.dto.PedidoRequest;
 import com.distribuidora.pedidos.dto.PedidoResponse;
@@ -46,12 +48,15 @@ public class PedidoService {
     private final StockService stockService;
     private final FaltantePedidoRepository faltanteRepository;
     private final com.distribuidora.clientes.MargenClienteService margenClienteService;
+    private final RoturaPedidoRepository roturaRepository;
 
     public PedidoService(PedidoRepository pedidoRepository, ClienteService clienteService, ListaService listaService,
                          UsuarioRepository usuarioRepository, AuditoriaService auditoriaService,
                          StockService stockService, FaltantePedidoRepository faltanteRepository,
-                         com.distribuidora.clientes.MargenClienteService margenClienteService) {
+                         com.distribuidora.clientes.MargenClienteService margenClienteService,
+                         RoturaPedidoRepository roturaRepository) {
         this.margenClienteService = margenClienteService;
+        this.roturaRepository = roturaRepository;
         this.faltanteRepository = faltanteRepository;
         this.pedidoRepository = pedidoRepository;
         this.clienteService = clienteService;
@@ -89,8 +94,68 @@ public class PedidoService {
     @Transactional(readOnly = true)
     public PedidoResponse detalle(Long id, String emailUsuario) {
         Pedido pedido = obtener(id);
-        verificarAcceso(pedido, usuario(emailUsuario));
-        return PedidoResponse.detalle(pedido, faltanteRepository.findDePedido(id).stream().map(FaltanteResponse::from).toList());
+        Usuario usuario = usuario(emailUsuario);
+        verificarAcceso(pedido, usuario);
+        boolean verCostos = usuario.getRol() == Rol.DUENO;
+        return PedidoResponse.detalle(pedido, faltanteRepository.findDePedido(id).stream().map(FaltanteResponse::from).toList(),
+                roturaRepository.findDePedido(id).stream().map(r -> RoturaResponse.from(r, verCostos)).toList());
+    }
+
+    /**
+     * Se rompió en el reparto: esas unidades se le sacan al pedido (el cliente no las paga) y quedan como pérdida de
+     * mercadería al costo. Lo del depósito no vuelve al stock. Solo con el pedido pendiente.
+     */
+    @Transactional
+    public PedidoResponse registrarRotura(Long pedidoId, RoturaRequest request, String emailUsuario) {
+        Usuario usuario = usuario(emailUsuario);
+        Pedido pedido = obtener(pedidoId);
+        verificarAcceso(pedido, usuario);
+        if (pedido.getEstado() != EstadoPedido.PENDIENTE) {
+            throw new ConflictoException("El pedido ya está " + pedido.getEstado().name().toLowerCase()
+                    + ": para lo que se rompió o devolvió después de entregar, hacé una nota de crédito");
+        }
+        ItemPedido linea = pedido.getItems().stream().filter(i -> i.clave().equals(request.clave())).findFirst()
+                .orElseThrow(() -> new ValidacionNegocioException("El pedido no tiene ese producto"));
+        if (request.unidades() > linea.getCantidadTotal()) {
+            throw new ValidacionNegocioException("El pedido tiene " + linea.getCantidadTotal() + " u. de " + linea.getDescripcion());
+        }
+        roturaRepository.save(new RoturaPedido(linea, request.unidades(), request.motivo().trim(), usuario));
+        int quedan = linea.getCantidadTotal() - request.unidades();
+        if (quedan == 0) pedido.getItems().remove(linea);
+        else linea.setCantidadTotal(quedan);
+        pedido.recalcularTotal();
+        auditoriaService.registrar(emailUsuario, "Pedido", pedidoId, AccionAuditoria.ACTUALIZAR,
+                "Se rompió en el reparto: " + request.unidades() + " u. de " + linea.getDescripcion() + " ("
+                        + request.motivo().trim() + "; total $" + pedido.getTotal() + ")");
+        return detalle(pedidoId, emailUsuario);
+    }
+
+    /** Fue un error: las unidades vuelven al pedido con el precio que tenían y deja de contar como pérdida. */
+    @Transactional
+    public PedidoResponse deshacerRotura(Long roturaId, String emailUsuario) {
+        RoturaPedido rotura = roturaRepository.findById(roturaId)
+                .orElseThrow(() -> new RecursoNoEncontradoException("Rotura no encontrada: " + roturaId));
+        Pedido pedido = obtener(rotura.getPedido().getId());
+        exigirPendiente(pedido);
+        ItemPedido linea = pedido.getItems().stream().filter(i -> i.clave().equals(rotura.clave())).findFirst()
+                .orElseGet(() -> {
+                    ItemPedido nueva;
+                    if (rotura.isDesdeStock()) {
+                        nueva = new ItemPedido(pedido, rotura.getProducto(), rotura.getPresentacion(), rotura.getUnidadesPorBulto(),
+                                rotura.getPrecioUnitario(), rotura.getCostoUnitario());
+                    } else {
+                        nueva = new ItemPedido(pedido, rotura.getItemLista(), rotura.getPrecioUnitario());
+                        nueva.setCostoUnitario(rotura.getCostoUnitario());
+                    }
+                    pedido.getItems().add(nueva);
+                    return nueva;
+                });
+        linea.setCantidadTotal(linea.getCantidadTotal() + rotura.getUnidades());
+        pedido.recalcularTotal();
+        roturaRepository.delete(rotura);
+        auditoriaService.registrar(emailUsuario, "Pedido", pedido.getId(), AccionAuditoria.ACTUALIZAR,
+                "Se deshizo la rotura de " + rotura.getUnidades() + " u. de " + rotura.getDescripcion() + " (total $" + pedido.getTotal() + ")");
+        return detalle(pedido.getId(), emailUsuario);
     }
 
     @Transactional
@@ -98,11 +163,12 @@ public class PedidoService {
         Usuario usuario = usuario(emailUsuario);
         Pedido pedido = new Pedido(clienteActivo(request.clienteId()), usuario);
         pedido.setObservaciones(vacioANull(request.observaciones()));
-        Map<Long, Integer> stock = aplicarItems(pedido, request.items());
+        List<String> precios = new java.util.ArrayList<>();
+        Map<Long, Integer> stock = aplicarItems(pedido, request.items(), new java.util.ArrayList<>(), usuario, precios);
         pedido = pedidoRepository.save(pedido);
         moverStock(pedido.getId(), stock, emailUsuario);
         auditoriaService.registrar(emailUsuario, "Pedido", pedido.getId(), AccionAuditoria.CREAR,
-                "Pedido de " + pedido.getCliente().getNombre() + " por $" + pedido.getTotal());
+                "Pedido de " + pedido.getCliente().getNombre() + " por $" + pedido.getTotal() + preciosEspeciales(precios));
         return PedidoResponse.detalle(pedido);
     }
 
@@ -120,7 +186,10 @@ public class PedidoService {
             pedido.setCliente(clienteActivo(request.clienteId()));
         }
         pedido.setObservaciones(vacioANull(request.observaciones()));
-        moverStock(id, aplicarItems(pedido, request.items()), emailUsuario);
+        List<Liberada> liberadas = new java.util.ArrayList<>();
+        List<String> precios = new java.util.ArrayList<>();
+        moverStock(id, aplicarItems(pedido, request.items(), liberadas, usuario(emailUsuario), precios), emailUsuario);
+        volverAlDeposito(id, liberadas, emailUsuario);
         String recalculo = "";
         if (Boolean.TRUE.equals(request.recalcularPrecios())) {
             if (usuario(emailUsuario).getRol() != com.distribuidora.core.usuario.Rol.DUENO) {
@@ -129,7 +198,7 @@ public class PedidoService {
             recalculo = " (precios recalculados: " + recalcularPrecios(pedido) + " líneas)";
         }
         auditoriaService.registrar(emailUsuario, "Pedido", id, AccionAuditoria.ACTUALIZAR,
-                "Pedido editado: $" + totalAnterior + " → $" + pedido.getTotal() + recalculo);
+                "Pedido editado: $" + totalAnterior + " → $" + pedido.getTotal() + recalculo + preciosEspeciales(precios));
         return PedidoResponse.detalle(pedido);
     }
 
@@ -153,6 +222,8 @@ public class PedidoService {
         pedido.getItems().stream().filter(ItemPedido::isDesdeStock)
                 .forEach(i -> devueltos.merge(i.getProducto().getId(), -i.getCantidadTotal(), Integer::sum));
         moverStock(id, devueltos, emailUsuario);
+        volverAlDeposito(id, pedido.getItems().stream().filter(i -> !i.isDesdeStock())
+                .map(i -> new Liberada(i, i.getCantidadTotal())).toList(), emailUsuario);
         auditoriaService.registrar(emailUsuario, "Pedido", id, AccionAuditoria.ACTUALIZAR, "Pedido cancelado");
         return PedidoResponse.detalle(pedido);
     }
@@ -173,7 +244,7 @@ public class PedidoService {
 
     /** clave de línea → precio de hoy. Las que no se pueden recalcular (ya no están en el depósito) no figuran. */
     private Map<String, java.math.BigDecimal> preciosDeHoy(Pedido pedido) {
-        Map<Long, java.math.BigDecimal> margenesCliente = margenClienteService.porProveedor(pedido.getCliente().getId());
+        com.distribuidora.catalogo.MargenesCliente margenesCliente = margenClienteService.margenesDe(pedido.getCliente().getId());
         Map<Long, Oferta> ofertas = listaService.ofertas(pedido.getItems().stream()
                 .filter(i -> !i.isDesdeStock()).map(i -> i.getItemLista().getId()).toList(), margenesCliente);
         Map<String, java.math.BigDecimal> precios = new HashMap<>();
@@ -192,14 +263,46 @@ public class PedidoService {
         return precios;
     }
 
+    /**
+     * Se corrigió el formato (unidades por bulto o precio por caja/unidad) de un producto de la lista: los
+     * pedidos pendientes que lo tienen mantienen los bultos pedidos y se les recalculan unidades, costo y
+     * precio (con los márgenes del cliente; el precio propio o descuento del dueño se respeta). Devuelve
+     * cuántos pedidos cambiaron.
+     */
+    @Transactional
+    public int corregirFormatoDeItem(com.distribuidora.listas.ItemLista item, String emailUsuario) {
+        int cambiados = 0;
+        for (Pedido pedido : pedidoRepository.pendientesConItem(item.getId())) {
+            java.math.BigDecimal totalAnterior = pedido.getTotal();
+            for (ItemPedido linea : pedido.getItems()) {
+                if (!linea.isDesdeStock() && linea.getItemLista().getId().equals(item.getId())) {
+                    linea.corregirFormato(item.getUnidadesPorBulto(), item.getCostoUnitario());
+                }
+            }
+            Map<String, java.math.BigDecimal> precios = preciosDeHoy(pedido);
+            for (ItemPedido linea : pedido.getItems()) {
+                if (!linea.isDesdeStock() && linea.getItemLista().getId().equals(item.getId()) && precios.containsKey(linea.clave())) {
+                    linea.setPrecioLista(precios.get(linea.clave()));
+                }
+            }
+            pedido.recalcularTotal();
+            cambiados++;
+            auditoriaService.registrar(emailUsuario, "Pedido", pedido.getId(), AccionAuditoria.ACTUALIZAR,
+                    "Corregido " + item.getProducto().getNombre() + " (bulto x " + item.getUnidadesPorBulto()
+                            + ", precio " + (Boolean.TRUE.equals(item.getPrecioPorBulto()) ? "por caja" : "por unidad")
+                            + "): $" + totalAnterior + " → $" + pedido.getTotal());
+        }
+        return cambiados;
+    }
+
     /** Aplica los precios de hoy a todas las líneas; devuelve cuántas cambiaron. */
     private int recalcularPrecios(Pedido pedido) {
         Map<String, java.math.BigDecimal> precios = preciosDeHoy(pedido);
         int cambiadas = 0;
         for (ItemPedido linea : pedido.getItems()) {
             java.math.BigDecimal nuevo = precios.get(linea.clave());
-            if (nuevo != null && nuevo.compareTo(linea.getPrecioUnitario()) != 0) {
-                linea.setPrecioUnitario(nuevo);
+            if (nuevo != null && nuevo.compareTo(linea.getPrecioLista()) != 0) {
+                linea.setPrecioLista(nuevo);
                 cambiadas++;
             }
         }
@@ -213,7 +316,24 @@ public class PedidoService {
      * para poder completar los bultos abiertos.
      */
     @Transactional(readOnly = true)
+    public List<BultoConsolidado> bultosDeLaSemana(String emailUsuario) {
+        Usuario usuario = usuario(emailUsuario);
+        // Quién pidió cada producto: al vendedor solo le mostramos sus pedidos.
+        return bultosDeLaSemana(usuario.getRol() == Rol.VENDEDOR ? usuario.getId() : null);
+    }
+
+    /** Para uso interno (compras): con todos los pedidos. */
     public List<BultoConsolidado> bultosDeLaSemana() {
+        return bultosDeLaSemana((Long) null);
+    }
+
+    private List<BultoConsolidado> bultosDeLaSemana(Long soloVendedorId) {
+        Map<Long, List<BultoConsolidado.QuienPidio>> quienes = new HashMap<>();
+        for (Object[] f : pedidoRepository.lineasDeLaSemana()) {
+            if (soloVendedorId != null && !soloVendedorId.equals(f[3])) continue;
+            quienes.computeIfAbsent((Long) f[0], k -> new java.util.ArrayList<>()).add(new BultoConsolidado.QuienPidio(
+                    (Long) f[1], (String) f[2], (Integer) f[4], (Integer) f[5], (Integer) f[6]));
+        }
         Map<Long, long[]> pedidas = new HashMap<>();
         for (Object[] fila : pedidoRepository.unidadesPedidasDeLaSemana()) {
             pedidas.put((Long) fila[0], new long[]{((Number) fila[1]).longValue(), ((Number) fila[2]).longValue()});
@@ -229,7 +349,7 @@ public class PedidoService {
                     return new BultoConsolidado(item.getId(), item.getProducto().getId(), item.getProducto().getNombre(),
                             item.getPresentacion(), item.getLista().getProveedor().getNombre(), porBulto, unidades,
                             unidades / porBulto, sueltas, sueltas == 0 ? 0 : porBulto - sueltas, e.getValue()[1],
-                            item.getLista().isPedidosCerrados());
+                            item.getLista().isPedidosCerrados(), quienes.getOrDefault(item.getId(), List.of()));
                 })
                 .sorted(java.util.Comparator.comparing(BultoConsolidado::nombre))
                 .toList();
@@ -348,7 +468,9 @@ public class PedidoService {
      * Aplica las líneas pedidas. Devuelve, por producto del depósito, cuántas unidades más se lleva
      * este pedido (negativo = devuelve); se mueven después con {@link #moverStock}, cuando el pedido ya tiene id.
      */
-    private Map<Long, Integer> aplicarItems(Pedido pedido, List<ItemPedidoRequest> pedidos) {
+    private Map<Long, Integer> aplicarItems(Pedido pedido, List<ItemPedidoRequest> pedidos, List<Liberada> liberadas,
+                                            Usuario usuario, List<String> preciosCambiados) {
+        boolean esDueno = usuario.getRol() == Rol.DUENO;
         Set<String> claves = new HashSet<>();
         Set<Long> ids = new HashSet<>();
         for (ItemPedidoRequest r : pedidos) {
@@ -366,13 +488,14 @@ public class PedidoService {
         Map<String, ItemPedido> existentes = pedido.getItems().stream()
                 .collect(Collectors.toMap(ItemPedido::clave, Function.identity()));
         // Las líneas nuevas toman el precio con los márgenes especiales del cliente (si tiene).
-        Map<Long, java.math.BigDecimal> margenesCliente = margenClienteService.porProveedor(pedido.getCliente().getId());
+        com.distribuidora.catalogo.MargenesCliente margenesCliente = margenClienteService.margenesDe(pedido.getCliente().getId());
         Map<Long, Oferta> ofertas = listaService.ofertas(ids, margenesCliente);
         Map<Long, Integer> stock = new HashMap<>();
 
         pedido.getItems().removeIf(i -> {
             boolean sale = !claves.contains(i.clave());
             if (sale && i.isDesdeStock()) stock.merge(i.getProducto().getId(), -i.getCantidadTotal(), Integer::sum);
+            if (sale && !i.isDesdeStock()) liberadas.add(new Liberada(i, i.getCantidadTotal()));
             return sale;
         });
         for (ItemPedidoRequest r : pedidos) {
@@ -386,6 +509,7 @@ public class PedidoService {
                     pedido.getItems().add(linea);
                 }
                 linea.setCantidad(r.bultos(), r.unidades());
+                precioEspecial(linea, r, esDueno, preciosCambiados);
                 stock.merge(r.productoStockId(), linea.getCantidadTotal() - anterior, Integer::sum);
                 continue;
             }
@@ -410,9 +534,54 @@ public class PedidoService {
                         + " está cerrada: de " + linea.getDescripcion() + " solo se puede bajar la cantidad");
             }
             linea.setCantidad(r.bultos(), r.unidades());
+            precioEspecial(linea, r, esDueno, preciosCambiados);
+            if (linea.getCantidadTotal() < anterior) liberadas.add(new Liberada(linea, anterior - linea.getCantidadTotal()));
         }
         pedido.recalcularTotal();
         return stock;
+    }
+
+    /**
+     * El dueño le puede poner a la línea un precio propio y/o un descuento, solo para este pedido. Un precio igual
+     * al de lista cuenta como "sin precio propio". Lo que mande otro usuario se ignora (la línea queda como estaba).
+     */
+    private static void precioEspecial(ItemPedido linea, ItemPedidoRequest r, boolean esDueno, List<String> cambiados) {
+        if (!esDueno) return;
+        BigDecimal manual = r.precioUnitario() == null || r.precioUnitario().compareTo(linea.getPrecioLista()) == 0
+                ? null : r.precioUnitario().setScale(2, RoundingMode.HALF_UP);
+        BigDecimal descuento = r.descuentoPorcentaje() == null ? BigDecimal.ZERO : r.descuentoPorcentaje();
+        boolean igualManual = manual == null ? linea.getPrecioManual() == null
+                : linea.getPrecioManual() != null && manual.compareTo(linea.getPrecioManual()) == 0;
+        if (igualManual && descuento.compareTo(linea.getDescuentoPorcentaje()) == 0) return;
+        linea.aplicarPrecioEspecial(manual, descuento);
+        cambiados.add(linea.getDescripcion() + " a $" + linea.getPrecioUnitario()
+                + (manual != null ? " (lista $" + linea.getPrecioLista() + ")" : "")
+                + (descuento.signum() > 0 ? " con " + descuento.stripTrailingZeros().toPlainString() + "% de descuento" : ""));
+    }
+
+    private static String preciosEspeciales(List<String> cambiados) {
+        return cambiados.isEmpty() ? "" : ". Precio especial: " + String.join("; ", cambiados);
+    }
+
+    /** Unidades de una línea de lista que el pedido dejó de llevar. */
+    private record Liberada(ItemPedido linea, int unidades) {
+    }
+
+    /**
+     * Lo que se sacó de líneas de lista cuya mercadería ya llegó (compra recibida) está físicamente en el
+     * depósito: entra al stock. Si todavía no llegó, no hace nada (en la recepción ya va a sobrar).
+     */
+    private void volverAlDeposito(Long pedidoId, List<Liberada> liberadas, String emailUsuario) {
+        if (liberadas.isEmpty()) return;
+        Set<Long> recibidos = new HashSet<>(pedidoRepository.itemsYaRecibidos(
+                liberadas.stream().map(l -> l.linea().getItemLista().getId()).collect(Collectors.toSet())));
+        for (Liberada l : liberadas) {
+            ItemPedido i = l.linea();
+            if (recibidos.contains(i.getItemLista().getId())) {
+                stockService.ingresarDesdePedido(i.getProducto(), l.unidades(), i.getCostoUnitario(), i.getUnidadesPorBulto(),
+                        i.getPresentacion(), pedidoId, emailUsuario);
+            }
+        }
     }
 
     /** Lo que el pedido se lleva del depósito sale del stock; lo que devuelve, vuelve. */

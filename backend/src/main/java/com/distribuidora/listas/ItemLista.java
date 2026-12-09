@@ -70,6 +70,11 @@ public class ItemLista {
         this.rubro = fila.rubro();
     }
 
+    /** Compra para el depósito: el costo por unidad que se carga a mano. */
+    public void cambiarCosto(BigDecimal costoUnitario) {
+        this.costoUnitario = costoUnitario;
+    }
+
     public Long getId() { return id; }
     public ListaProveedor getLista() { return lista; }
     public Producto getProducto() { return producto; }

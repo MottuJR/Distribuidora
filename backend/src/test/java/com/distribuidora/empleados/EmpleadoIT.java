@@ -126,6 +126,41 @@ class EmpleadoIT extends AbstractIntegrationTest {
         }
     }
 
+    @Test
+    void elVendedorSeAnotaLoQueSacaDelDepositoSoloASuNombre() throws Exception {
+        String admin = login("admin@distribuidora.local", "changeme123");
+        String sufijo = UUID.randomUUID().toString().substring(0, 6);
+        String email = "vend-" + sufijo + "@distribuidora.local";
+        long vendedor = json(mockMvc.perform(post("/api/usuarios").header("Authorization", admin).contentType("application/json")
+                        .content("{\"nombre\":\"Vend\",\"email\":\"%s\",\"password\":\"clave1234\",\"rol\":\"VENDEDOR\"}".formatted(email)))
+                .andExpect(status().isCreated())).get("id").asLong();
+        String token = login(email, "clave1234");
+        long proveedor = jdbc.queryForObject("INSERT INTO proveedores (nombre) VALUES (?) RETURNING id", Long.class, "Prov vend " + sufijo);
+        long producto = jdbc.queryForObject("""
+                INSERT INTO productos (proveedor_id, codigo_barras, nombre, nombre_proveedor, unidades_por_bulto, costo_unitario)
+                VALUES (?, ?, 'Galletitas', 'GALLETITAS', 10, 300) RETURNING id""", Long.class, proveedor, "777" + sufijo);
+        mockMvc.perform(post("/api/stock/" + producto + "/ajuste").header("Authorization", admin).contentType("application/json")
+                .content("{\"cantidad\":5,\"tipo\":\"STOCK_INICIAL\",\"motivo\":\"Conteo\"}")).andExpect(status().isOk());
+
+        // Ve lo que le sale (margen 0 en los tests: al costo) y se lo anota.
+        JsonNode deposito = json(mockMvc.perform(get("/api/mi-cuenta/deposito").header("Authorization", token)).andExpect(status().isOk()));
+        JsonNode galletitas = null;
+        for (JsonNode d : deposito) if (d.get("productoId").asLong() == producto) galletitas = d;
+        assertThat(galletitas.get("precioUnitario").decimalValue()).isEqualByComparingTo("300");
+        mockMvc.perform(post("/api/mi-cuenta/consumos").header("Authorization", token).contentType("application/json")
+                .content("{\"productoId\":%d,\"cantidad\":2}".formatted(producto))).andExpect(status().isCreated());
+        assertThat(cantidadEnStock(admin, producto)).isEqualTo(3);
+        JsonNode cuenta = json(mockMvc.perform(get("/api/mi-cuenta").header("Authorization", token)));
+        assertThat(cuenta.get("consumos")).hasSize(1);
+        assertThat(cuenta.get("consumos").get(0).get("total").decimalValue()).isEqualByComparingTo("600");
+
+        // No puede anotarle a otro ni más de lo que hay.
+        mockMvc.perform(post("/api/empleados/" + vendedor + "/consumos").header("Authorization", token).contentType("application/json")
+                .content("{\"productoId\":%d,\"cantidad\":1}".formatted(producto))).andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/mi-cuenta/consumos").header("Authorization", token).contentType("application/json")
+                .content("{\"productoId\":%d,\"cantidad\":9}".formatted(producto))).andExpect(status().isBadRequest());
+    }
+
     private long consumo(String token, long empleado, long producto, int cantidad, String total) throws Exception {
         JsonNode c = json(mockMvc.perform(post("/api/empleados/" + empleado + "/consumos").header("Authorization", token)
                 .contentType("application/json").content("{\"productoId\":%d,\"cantidad\":%d}".formatted(producto, cantidad)))

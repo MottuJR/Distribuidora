@@ -60,6 +60,14 @@ public class ListaProveedor {
         this.usuario = usuario;
     }
 
+    /** Lista armada a mano para una compra al depósito: no se ofrece a los clientes. */
+    public static ListaProveedor paraDeposito(Proveedor proveedor, Usuario usuario) {
+        ListaProveedor l = new ListaProveedor(proveedor, "Compra para el depósito", usuario);
+        l.estado = EstadoLista.DEPOSITO;
+        l.cerrarPedidos();
+        return l;
+    }
+
     public void cerrarPedidos() {
         this.pedidosCerrados = true;
         this.fechaCierre = Instant.now();

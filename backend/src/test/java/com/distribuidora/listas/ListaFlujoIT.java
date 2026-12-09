@@ -217,6 +217,31 @@ class ListaFlujoIT extends AbstractIntegrationTest {
             }
         }
 
+        // Ya confirmado y en un pedido (1 caja): se corrige desde Productos (la caja trae 6). El pedido mantiene
+        // la caja y pasa a 6 u. con el costo y el precio nuevos.
+        long clienteId = json(mockMvc.perform(autenticado(post("/api/clientes")).contentType("application/json")
+                .content("{\"nombre\":\"Cliente " + sufijo + "\"}"))).get("id").asLong();
+        long pedidoId = json(mockMvc.perform(autenticado(post("/api/pedidos")).contentType("application/json")
+                .content("{\"clienteId\":%d,\"items\":[{\"itemListaId\":%d,\"bultos\":1,\"unidades\":0}]}".formatted(clienteId, choco)))
+                .andExpect(status().isCreated())).get("id").asLong();
+        long chocoProducto = 0;
+        for (JsonNode i : deProveedorEnSemana(proveedorId)) if (i.get("codigoBarras").asText().equals("00581")) chocoProducto = i.get("productoId").asLong();
+        JsonNode producto = json(mockMvc.perform(autenticado(put("/api/productos/" + chocoProducto)).contentType("application/json")
+                .content("{\"nombre\":\"CHOCOLATADA\",\"unidadesPorBulto\":6,\"revisado\":true,\"precioPorBulto\":true}"))
+                .andExpect(status().isOk()));
+        assertThat(producto.get("unidadesPorBulto").asInt()).isEqualTo(6);
+        assertThat(producto.get("costoUnitario").decimalValue()).isEqualByComparingTo("2824.7333");
+        JsonNode linea = json(mockMvc.perform(autenticado(get("/api/pedidos/" + pedidoId)))).get("items").get(0);
+        assertThat(linea.get("bultos").asInt()).isEqualTo(1);
+        assertThat(linea.get("cantidadTotal").asInt()).isEqualTo(6);
+        assertThat(linea.get("precioUnitario").decimalValue()).isEqualByComparingTo("2824.73");
+        // Y vuelve atrás desde Confirmar lista (aunque esté en pedidos ya no se bloquea).
+        mockMvc.perform(autenticado(put("/api/listas/" + listaId + "/formato")).contentType("application/json")
+                        .content("{\"items\":[{\"itemId\":%d,\"unidadesPorBulto\":8,\"precioPorBulto\":true}]}".formatted(choco)))
+                .andExpect(status().isOk());
+        assertThat(json(mockMvc.perform(autenticado(get("/api/pedidos/" + pedidoId)))).get("items").get(0).get("cantidadTotal").asInt()).isEqualTo(8);
+        mockMvc.perform(autenticado(post("/api/pedidos/" + pedidoId + "/cancelar"))).andExpect(status().isOk());
+
         // La semana siguiente: lo ya confirmado se usa con el precio nuevo; solo se confirma lo nuevo.
         JsonNode r2 = importarPdf(proveedorId, listaPdf("00581  CHOCOLATADA BAGGIO 8 X 1 LT    17600,00",
                 "01645  FILLS CLASICA 90 GRS CAJ X 18 UN    1200,00", "00999  JUGO NUEVO 6 X 1 LT    6000,00"));
