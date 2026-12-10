@@ -111,6 +111,39 @@ public class StockService {
     }
 
     /**
+     * Se reabre la recepción de una compra: sale del depósito lo que entró con ella. Si parte ya se vendió o se usó,
+     * no se puede (el stock quedaría negativo).
+     */
+    @Transactional
+    public void revertirCompra(Long compraId, java.time.Instant recibida, java.util.Collection<Long> productosDeLaCompra,
+                               String emailUsuario) {
+        if (!productosDeLaCompra.isEmpty() && movimientoRepository.sacadosDePedidosDesde(recibida, productosDeLaCompra) > 0) {
+            throw new ValidacionNegocioException("Después de recibir la compra se sacaron productos de pedidos y entraron al "
+                    + "depósito: no se puede reabrir, corregí el stock a mano");
+        }
+        java.util.List<String> sinStock = new java.util.ArrayList<>();
+        java.util.List<Object[]> netos = movimientoRepository.netoDeCompra(compraId);
+        java.util.Map<Stock, Integer> aSacar = new java.util.LinkedHashMap<>();
+        for (Object[] fila : netos) {
+            int neto = ((Number) fila[1]).intValue();
+            if (neto <= 0) continue;
+            Stock stock = stockRepository.findParaMover((Long) fila[0]).orElse(null);
+            if (stock == null || stock.getCantidad() < neto) {
+                String nombre = stock != null ? stock.getProducto().getNombre() : "producto " + fila[0];
+                sinStock.add(nombre + " (entraron " + neto + " u., quedan " + (stock != null ? stock.getCantidad() : 0) + ")");
+            } else {
+                aSacar.put(stock, neto);
+            }
+        }
+        if (!sinStock.isEmpty()) {
+            throw new ValidacionNegocioException("No se puede reabrir: ya se vendió o se usó parte de lo que entró al depósito. "
+                    + String.join("; ", sinStock.subList(0, Math.min(3, sinStock.size()))));
+        }
+        aSacar.forEach((stock, neto) -> mover(stock, -neto, TipoMovimientoStock.COMPRA, compraId, null,
+                "Recepción de la compra N° " + compraId + " reabierta", emailUsuario));
+    }
+
+    /**
      * Se sacaron unidades de la lista de un pedido cuando la mercadería ya había llegado (compra recibida):
      * están en el depósito, así que entran al stock al costo de la línea.
      */

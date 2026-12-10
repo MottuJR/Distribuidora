@@ -201,6 +201,34 @@ class CompraIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void laRecepcionCerradaSeReabreParaCorregirYElStockSeRecalcula() throws Exception {
+        long compraId = cerrar().get("id").asLong(); // A: 24 para 13 pedidas; B: 10 para 3
+        mockMvc.perform(post("/api/compras/" + compraId + "/confirmar").header("Authorization", admin)).andExpect(status().isOk());
+        String reabrir = "/api/compras/" + compraId + "/recepcion/reabrir";
+        mockMvc.perform(post(reabrir).header("Authorization", admin)).andExpect(status().isConflict()); // no está cerrada
+        mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/a-mano").header("Authorization", admin)).andExpect(status().isOk());
+        mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/cerrar").header("Authorization", admin)).andExpect(status().isOk());
+        assertThat(enStock(codigoB).get("cantidad").asInt()).isEqualTo(7);
+
+        // Se tipeó mal: de B llegaron 8, no 10. Reabrir saca lo que entró y deja lo cargado.
+        JsonNode compra = json(mockMvc.perform(post(reabrir).header("Authorization", admin)).andExpect(status().isOk()));
+        assertThat(compra.get("estado").asText()).isEqualTo("CONFIRMADA");
+        assertThat(item(compra, itemB).get("unidadesRecibidas").asInt()).isEqualTo(10);
+        mockMvc.perform(put("/api/compras/" + compraId + "/recepcion").header("Authorization", admin).contentType("application/json")
+                .content("{\"items\":[{\"itemListaId\":%d,\"unidadesRecibidas\":8}]}".formatted(itemB))).andExpect(status().isOk());
+        mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/cerrar").header("Authorization", admin)).andExpect(status().isOk());
+        assertThat(enStock(codigoA).get("cantidad").asInt()).isEqualTo(11);
+        assertThat(enStock(codigoB).get("cantidad").asInt()).isEqualTo(5);
+
+        // Si ya se vendió parte de lo que entró, no se reabre.
+        long productoA = enStock(codigoA).get("productoId").asLong();
+        pedido("{\"productoStockId\":%d,\"bultos\":0,\"unidades\":5}".formatted(productoA));
+        mockMvc.perform(post(reabrir).header("Authorization", admin)).andExpect(status().isBadRequest());
+        assertThat(detalle(compraId).get("estado").asText()).isEqualTo("RECIBIDA");
+        assertThat(enStock(codigoB).get("cantidad").asInt()).isEqualTo(5);
+    }
+
+    @Test
     void loQueSeLeSacaAUnPedidoDespuesDeRecibirVuelveAlDeposito() throws Exception {
         long compraId = cerrar().get("id").asLong(); // A: 24 para 13 pedidas; B: 10 para 3
         mockMvc.perform(post("/api/compras/" + compraId + "/confirmar").header("Authorization", admin)).andExpect(status().isOk());

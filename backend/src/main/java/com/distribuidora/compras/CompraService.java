@@ -674,6 +674,24 @@ public class CompraService {
         return detalle(compra);
     }
 
+    /**
+     * Reabre la recepción cerrada para corregir un error: saca del depósito lo que entró con la compra (si sigue ahí)
+     * y la vuelve a confirmada con todo lo cargado; al cerrarla de nuevo se recalculan stock y costos.
+     */
+    @Transactional
+    public CompraResponse reabrirRecepcion(Long compraId, String emailUsuario) {
+        Compra compra = obtener(compraId);
+        if (compra.getEstado() != EstadoCompra.RECIBIDA) {
+            throw new ConflictoException("La recepción de esta compra no está cerrada");
+        }
+        stockService.revertirCompra(compraId, compra.getFechaRecibida(),
+                compra.getItems().stream().map(i -> i.getItemLista().getProducto().getId()).toList(), emailUsuario);
+        compra.reabrirRecepcion();
+        auditoriaService.registrar(emailUsuario, "Compra", compraId, AccionAuditoria.ACTUALIZAR,
+                "Recepción de " + compra.getProveedor().getNombre() + " reabierta para corregir");
+        return detalle(compra);
+    }
+
     @Transactional(readOnly = true)
     public ArchivoCompra remito(Long compraId) {
         RemitoCompra r = remitoRepository.findById(compraId)

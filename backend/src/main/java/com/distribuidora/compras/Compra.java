@@ -79,6 +79,12 @@ public class Compra {
         this.fechaRecibida = Instant.now();
     }
 
+    /** Se reabre la recepción para corregirla: vuelve a confirmada, con lo cargado tal cual. */
+    public void reabrirRecepcion() {
+        this.estado = EstadoCompra.CONFIRMADA;
+        this.fechaRecibida = null;
+    }
+
     public void datosRemito(String numero, java.math.BigDecimal total) {
         this.remitoNumero = numero;
         this.remitoTotal = total;

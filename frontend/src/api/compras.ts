@@ -83,6 +83,11 @@ export async function devolverFaltante(id: number, faltanteId: number): Promise<
   return (await apiClient.delete<Compra>(`/api/compras/${id}/recepcion/faltantes/${faltanteId}`)).data;
 }
 
+/** Reabre la recepción cerrada para corregirla: sale del depósito lo que entró con la compra. */
+export async function reabrirRecepcion(id: number): Promise<Compra> {
+  return (await apiClient.post<Compra>(`/api/compras/${id}/recepcion/reabrir`)).data;
+}
+
 export async function cerrarRecepcion(id: number): Promise<Compra> {
   return (await apiClient.post<Compra>(`/api/compras/${id}/recepcion/cerrar`)).data;
 }

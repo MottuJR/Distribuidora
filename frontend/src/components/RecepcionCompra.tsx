@@ -9,7 +9,7 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import { Link } from 'react-router-dom';
 import {
-  actualizarRecepcion, agregarRecibido, cargarRemito, cerrarRecepcion, deshacerRecepcion, devolverFaltante, recibirAMano, sacarFaltante, verRemito,
+  actualizarRecepcion, agregarRecibido, cargarRemito, cerrarRecepcion, deshacerRecepcion, devolverFaltante, reabrirRecepcion, recibirAMano, sacarFaltante, verRemito,
   type CambioRecepcion,
 } from '../api/compras';
 import { mensajeDeError } from '../api/client';
@@ -249,10 +249,24 @@ export function RecepcionCompra({ compra, onCambio }: Props) {
           } />
       )}
 
+      {recibida && (
+        <Flex gap={8} wrap style={{ marginBottom: 12 }}>
+          <Popconfirm title="¿Reabrir la recepción?"
+            description={<span style={{ display: 'block', maxWidth: 320 }}>
+              Sale del depósito lo que entró con esta compra y queda todo lo cargado para que corrijas lo que esté mal.
+              Al cerrarla de nuevo, el stock y los costos se recalculan.
+            </span>}
+            okText="Reabrir" cancelText="Volver"
+            onConfirm={() => void hacer(() => reabrirRecepcion(compra.id), 'Recepción reabierta: corregí y cerrala de nuevo')}>
+            <Button icon={<EditOutlined />} loading={ocupado}>Reabrir recepción</Button>
+          </Popconfirm>
+        </Flex>
+      )}
+
       {editable && (
         <Flex gap={8} wrap style={{ marginBottom: 12 }}>
           <Popconfirm title="¿Cerrar la recepción?"
-            description="Lo que sobra entra al depósito con el precio del remito. Después no se puede cambiar."
+            description="Lo que sobra entra al depósito con el precio del remito. Si después ves un error, se puede reabrir."
             okText="Cerrar" cancelText="Volver" disabled={compra.pendientes > 0}
             onConfirm={() => void hacer(() => cerrarRecepcion(compra.id), 'Mercadería recibida')}>
             <Button type="primary" icon={<CheckOutlined />} disabled={compra.pendientes > 0} loading={ocupado}
