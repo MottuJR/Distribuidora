@@ -684,6 +684,15 @@ public class CompraService {
         if (compra.getEstado() != EstadoCompra.RECIBIDA) {
             throw new ConflictoException("La recepción de esta compra no está cerrada");
         }
+        // Con pedidos ya entregados, cambiar lo que llegó dejaría a esos clientes con mercadería que "no vino".
+        List<String> entregados = lineas(compra).values().stream().flatMap(List::stream)
+                .filter(l -> l.estado() == com.distribuidora.pedidos.EstadoPedido.ENTREGADO)
+                .map(l -> "N° " + l.pedidoId() + " (" + l.clienteNombre() + ")").distinct().sorted().toList();
+        if (!entregados.isEmpty()) {
+            throw new ValidacionNegocioException("No se puede reabrir: ya se entregaron pedidos con productos de esta compra: "
+                    + String.join(", ", entregados.subList(0, Math.min(5, entregados.size())))
+                    + (entregados.size() > 5 ? " y " + (entregados.size() - 5) + " más" : ""));
+        }
         stockService.revertirCompra(compraId, compra.getFechaRecibida(),
                 compra.getItems().stream().map(i -> i.getItemLista().getProducto().getId()).toList(), emailUsuario);
         compra.reabrirRecepcion();

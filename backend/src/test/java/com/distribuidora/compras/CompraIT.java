@@ -226,6 +226,11 @@ class CompraIT extends AbstractIntegrationTest {
         mockMvc.perform(post(reabrir).header("Authorization", admin)).andExpect(status().isBadRequest());
         assertThat(detalle(compraId).get("estado").asText()).isEqualTo("RECIBIDA");
         assertThat(enStock(codigoB).get("cantidad").asInt()).isEqualTo(5);
+        // Con un pedido de la compra ya entregado tampoco (aunque el stock esté).
+        mockMvc.perform(post("/api/pedidos/" + pedido1 + "/entregar").header("Authorization", admin)).andExpect(status().isOk());
+        String error = mockMvc.perform(post(reabrir).header("Authorization", admin)).andExpect(status().isBadRequest())
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(error).contains("ya se entregaron pedidos").contains("N° " + pedido1);
     }
 
     @Test
