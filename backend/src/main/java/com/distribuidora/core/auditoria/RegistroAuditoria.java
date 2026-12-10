@@ -32,7 +32,7 @@ public class RegistroAuditoria {
     @Column(nullable = false)
     private Instant fecha;
 
-    @Column(length = 500)
+    @Column(columnDefinition = "text")
     private String detalle;
 
     protected RegistroAuditoria() {
