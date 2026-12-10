@@ -21,13 +21,14 @@ import java.util.regex.Pattern;
  * <p>Cada renglón es una línea que empieza con un código de barras y termina con
  * {@code unidades x bulto, bultos, precio unitario, monto}. Debajo pueden venir más códigos del
  * mismo producto (el del bulto, otros) y la continuación de la descripción; también al principio
- * de la página siguiente si el renglón quedó cortado.
+ * de la página siguiente si el renglón quedó cortado. Si las unidades por bulto no entran en la celda
+ * ("216,00" en el jugo Arcor) se cortan en dos líneas ("216,0" y abajo "0"): por eso los decimales son opcionales.
  */
 @Component
 public class RemitoPdf {
 
     private static final Pattern RENGLON = Pattern.compile(
-            "^(\\d{6,20})\\s*-\\s*(.*?)\\s+(\\d+,\\d{2})\\s+(\\d+)\\s+([\\d.]+,\\d{2})\\s+([\\d.]+,\\d{2})\\s*$");
+            "^(\\d{6,20})\\s*-\\s*(.*?)\\s+(\\d+(?:,\\d{1,2})?)\\s+(\\d+)\\s+([\\d.]+,\\d{2})\\s+([\\d.]+,\\d{2})\\s*$");
     private static final Pattern CODIGO = Pattern.compile("^(\\d{6,20})\\s*-\\s*(.*)$");
     private static final Pattern NUMERO = Pattern.compile("N\\S*\\s*([\\d.]+)");
     private static final Pattern FECHA = Pattern.compile("Fecha:\\s*(\\d{2}/\\d{2}/\\d{4})");
@@ -85,7 +86,9 @@ public class RemitoPdf {
             Matcher c = CODIGO.matcher(linea);
             if (c.matches() && codigos != null) {
                 codigos.add(sinCeros(c.group(1)));
-                if (!c.group(2).isBlank()) descripcion.append(' ').append(c.group(2).strip());
+                // Un número solo es el resto de las unidades por bulto cortadas ("216,0" / "0"), no descripción.
+                String resto = c.group(2).strip();
+                if (!resto.isEmpty() && !resto.matches("\\d+")) descripcion.append(' ').append(resto);
             }
         }
         if (codigos != null) renglones.add(renglon(codigos, descripcion, cabecera));
