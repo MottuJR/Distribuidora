@@ -15,6 +15,7 @@
 .remito .num { text-align: right; white-space: nowrap; }
 .remito tfoot td { border-top: 1px solid #000; border-bottom: none; }
 .remito footer { margin-top: 64px; display: flex; justify-content: flex-end; }
+.remito-hoja + .remito-hoja { margin-top: 24px; }
 .remito .firma { border-top: 1px solid #000; padding-top: 4px; width: 280px; text-align: center; }
 
 @media (max-width: 600px) {
@@ -30,4 +31,7 @@
   .no-imprimir { display: none !important; }
   .remito-pagina { margin: 0; max-width: none; padding: 0; }
   .remito { border: none; padding: 0; }
+  /* Varios remitos juntos: cada uno en su hoja. */
+  .remito-hoja { break-inside: avoid-page; }
+  .remito-hoja + .remito-hoja { margin-top: 0; break-before: page; }
 }

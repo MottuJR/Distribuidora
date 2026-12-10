@@ -16,6 +16,7 @@ import { ClientesPage } from './pages/ClientesPage';
 import { PedidosPage } from './pages/PedidosPage';
 import { PedidoFormPage } from './pages/PedidoFormPage';
 import { RemitoPage } from './pages/RemitoPage';
+import { RemitosPage } from './pages/RemitosPage';
 import { NotaCreditoPage } from './pages/NotaCreditoPage';
 import { CobrosPage } from './pages/CobrosPage';
 import { CuentasPage } from './pages/CuentasPage';
@@ -51,6 +52,7 @@ export default function App() {
           <Route path="/semana" element={protegida('/semana', <SemanaPage />)} />
           <Route path="/pedidos" element={protegida('/pedidos', <PedidosPage />)} />
           <Route path="/pedidos/:id" element={protegida('/pedidos/:id', <PedidoFormPage />, '/pedidos')} />
+          <Route path="/pedidos/remitos" element={protegida('/pedidos/remitos', <RemitosPage />, '/pedidos')} />
           <Route path="/pedidos/:id/remito" element={protegida('/pedidos/:id/remito', <RemitoPage />, '/pedidos')} />
           <Route path="/notas-credito/:id" element={<ProtectedRoute roles={['DUENO']}><NotaCreditoPage /></ProtectedRoute>} />
           <Route path="/cobros" element={protegida('/cobros', <CobrosPage />)} />

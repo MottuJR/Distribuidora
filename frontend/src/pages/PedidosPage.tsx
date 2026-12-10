@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Card, Col, DatePicker, Flex, Popconfirm, Row, Select, Space, Statistic, Table, Tag, Tooltip, Typography, message } from 'antd';
-import { CheckOutlined, CloseOutlined, EditOutlined, EyeOutlined, FileTextOutlined, PlusOutlined } from '@ant-design/icons';
+import { CheckOutlined, CloseOutlined, EditOutlined, EyeOutlined, FileTextOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { type Dayjs } from 'dayjs';
 import { Link, useNavigate } from 'react-router-dom';
@@ -166,6 +166,14 @@ export function PedidosPage() {
           <Typography.Text type="secondary">
             {pedidos.length} pedidos · {formatearPesos(total)}
           </Typography.Text>
+          {vigentes.length > 0 && (
+            <Tooltip title="Abre los remitos de los pedidos que estás viendo (sin los cancelados), uno por hoja, para imprimirlos o guardarlos en un PDF">
+              <Button icon={<PrinterOutlined />}
+                onClick={() => window.open(`/pedidos/remitos?ids=${vigentes.map((p) => p.id).join(',')}`, '_blank')}>
+                Imprimir remitos ({vigentes.length})
+              </Button>
+            </Tooltip>
+          )}
         </Flex>
         {verCostos && (
           <Row gutter={16} style={{ marginBottom: 16 }}>
