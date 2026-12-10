@@ -64,11 +64,13 @@ public class CompraService {
     private final RemitoSinProductoRepository sinProductoRepository;
     private final ProductoService productoService;
     private final ProveedorService proveedorService;
+    private final NotaCreditoProveedorService notaCreditoService;
 
     public CompraService(ProductoService productoService, ProveedorService proveedorService, CompraRepository compraRepository, ListaService listaService, PedidoService pedidoService,
                          ExcelCompra excelCompra, UsuarioRepository usuarioRepository, AuditoriaService auditoriaService,
                          StockService stockService, RemitoPdf remitoPdf, RemitoCompraRepository remitoRepository,
-                         RemitoSinProductoRepository sinProductoRepository) {
+                         RemitoSinProductoRepository sinProductoRepository, NotaCreditoProveedorService notaCreditoService) {
+        this.notaCreditoService = notaCreditoService;
         this.productoService = productoService;
         this.proveedorService = proveedorService;
         this.remitoPdf = remitoPdf;
@@ -114,7 +116,7 @@ public class CompraService {
                         c.getUsuario() != null ? c.getUsuario().getNombre() : null, c.getFechaConfirmada(), false,
                         c.getItems().stream().mapToLong(ItemCompra::getBultos).sum(), null, 0, 0, List.of(), c.getFechaRecibida(),
                         c.getRemitoNumero(), c.getRemitoTotal(), false, false, null, 0, List.of(), List.of(), c.getProveedor().isVendeSuelto(),
-                        esDeposito(c)))
+                        esDeposito(c), null, List.of(), List.of(), null))
                 .toList();
     }
 
@@ -354,9 +356,14 @@ public class CompraService {
                     vendeSuelto ? pedidas / porBulto : sugeridos(pedidas, porBulto), ic.getBultos(),
                     compradas, diferencia, item.getCostoUnitario(), costo, lineas.getOrDefault(item.getId(), List.of()),
                     ic.getUnidadesRecibidas(), ic.getCostoRemito(), ic.getDestinoExtra(), r.falta(), r.extra(), r.aStock(),
-                    ic.getUnidadesSueltas(), vendeSuelto ? pedidas % porBulto : 0, item.getProducto().getId()));
+                    ic.getUnidadesSueltas(), vendeSuelto ? pedidas % porBulto : 0, item.getProducto().getId(), ic.getCobradoSinMandar()));
         }
         items.sort(Comparator.comparing(ItemCompraResponse::nombre));
+        List<com.distribuidora.compras.dto.NotaCreditoProveedorResponse> aplicadas = notaCreditoService.aplicadasEn(compra.getId());
+        List<com.distribuidora.compras.dto.NotaCreditoProveedorResponse> disponibles = compra.getEstado() == EstadoCompra.BORRADOR
+                ? List.of() : notaCreditoService.disponiblesPara(compra);
+        // Lo que se le paga: lo que facturó en el remito; sin remito, lo recibido; sin recepción, lo estimado.
+        BigDecimal base = compra.getRemitoTotal() != null ? compra.getRemitoTotal() : recepcion ? totalRecibido : totalCosto;
         List<CompraResponse.SinProducto> sinProducto = sinProductoRepository.findByCompraIdOrderById(compra.getId()).stream()
                 .map(s -> new CompraResponse.SinProducto(s.getCodigos(), s.getDescripcion(), s.getUnidadesPorBulto(), s.getBultos(),
                         s.getPrecioUnitario()))
@@ -367,7 +374,9 @@ public class CompraService {
                 listaService.archivo(compra.getLista().getId()).isPresent(), totalBultos, totalCosto, sobrante, faltante, items,
                 compra.getFechaRecibida(), compra.getRemitoNumero(), compra.getRemitoTotal(),
                 remitoRepository.existsById(compra.getId()), recepcion, totalRecibido.setScale(2, RoundingMode.HALF_UP),
-                pendientes, sinProducto, pedidoService.faltantesDeCompra(compra.getId()), vendeSuelto, esDeposito(compra));
+                pendientes, sinProducto, pedidoService.faltantesDeCompra(compra.getId()), vendeSuelto, esDeposito(compra),
+                notaCreditoService.deCompra(compra.getId()), disponibles, aplicadas,
+                base.subtract(NotaCreditoProveedorService.total(aplicadas)).setScale(2, RoundingMode.HALF_UP));
     }
 
     /** Lo pedido por los clientes (sin cancelados), aunque la lista ya no sea la vigente. */
@@ -410,6 +419,7 @@ public class CompraService {
     public CompraResponse cargarRemito(Long compraId, String nombreArchivo, byte[] pdf, String emailUsuario) {
         Compra compra = obtener(compraId);
         exigirConfirmada(compra);
+        notaCreditoService.exigirNoAplicada(compraId);
         RemitoPdf.Remito remito = remitoPdf.leer(pdf);
 
         Map<String, ItemLista> porCodigo = new HashMap<>();
@@ -421,7 +431,8 @@ public class CompraService {
         // Empieza de cero: lo agregado por un remito anterior y no comprado se quita.
         compra.getItems().removeIf(i -> i.unidadesCompradas() == 0);
         enCompra.values().removeIf(i -> i.unidadesCompradas() == 0);
-        compra.getItems().forEach(i -> { i.setUnidadesRecibidas(0); i.setCostoRemito(null); i.setDestinoExtra(null); });
+        compra.getItems().forEach(i -> { i.setUnidadesRecibidas(0); i.setCostoRemito(null); i.setDestinoExtra(null); i.setCobradoSinMandar(0); });
+        notaCreditoService.sincronizar(compra);
         sinProductoRepository.borrarDeCompra(compraId);
 
         int encontrados = 0;
@@ -481,6 +492,9 @@ public class CompraService {
         if (!pedidoService.faltantesDeCompra(compraId).isEmpty()) {
             throw new ValidacionNegocioException("Primero devolvé a los pedidos lo que se les sacó por faltantes");
         }
+        notaCreditoService.exigirNoAplicada(compraId);
+        compra.getItems().forEach(i -> i.setCobradoSinMandar(0));
+        notaCreditoService.sincronizar(compra);
         compra.getItems().removeIf(i -> i.unidadesCompradas() == 0);
         compra.getItems().forEach(i -> { i.setUnidadesRecibidas(null); i.setCostoRemito(null); i.setDestinoExtra(null); });
         sinProductoRepository.borrarDeCompra(compraId);
@@ -565,6 +579,27 @@ public class CompraService {
         auditoriaService.registrar(emailUsuario, "Compra", compraId, AccionAuditoria.ACTUALIZAR,
                 "Llegó (cargado a mano): " + unidades + " u. de " + producto.getNombre()
                         + (request.costoUnitario() != null ? " a $" + request.costoUnitario().setScale(2, RoundingMode.HALF_UP) + " c/u" : ""));
+        return detalle(compra);
+    }
+
+    /**
+     * El proveedor cobró en el remito un producto que no mandó: el dueño marca cuántas unidades (0 = ninguna). Con eso se
+     * arma la nota de crédito de la compra, que después se aplica en una compra siguiente. Se puede marcar también
+     * después de cerrar la recepción, mientras la nota no se haya aplicado.
+     */
+    @Transactional
+    public CompraResponse marcarCobradoSinMandar(Long compraId, Long itemListaId, int unidades, String emailUsuario) {
+        Compra compra = obtener(compraId);
+        if (compra.getEstado() == EstadoCompra.BORRADOR) throw new ValidacionNegocioException("La compra todavía no se confirmó");
+        if (unidades < 0) throw new ValidacionNegocioException("Las unidades no pueden ser negativas");
+        ItemCompra ic = compra.getItems().stream().filter(i -> i.getItemLista().getId().equals(itemListaId)).findFirst()
+                .orElseThrow(() -> new ValidacionNegocioException("Ese producto no es de esta compra"));
+        if (ic.getUnidadesRecibidas() == null) throw new ValidacionNegocioException("Primero cargá el remito o lo que llegó");
+        int antes = ic.getCobradoSinMandar();
+        ic.setCobradoSinMandar(unidades);
+        notaCreditoService.sincronizar(compra);
+        auditoriaService.registrar(emailUsuario, "Compra", compraId, AccionAuditoria.ACTUALIZAR,
+                "Cobrado y no vino: " + ic.getItemLista().getProducto().getNombre() + " " + antes + " → " + unidades + " u.");
         return detalle(compra);
     }
 

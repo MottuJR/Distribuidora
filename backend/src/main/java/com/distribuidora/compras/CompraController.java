@@ -37,9 +37,11 @@ import java.util.List;
 public class CompraController {
 
     private final CompraService compraService;
+    private final NotaCreditoProveedorService notaCreditoService;
 
-    public CompraController(CompraService compraService) {
+    public CompraController(CompraService compraService, NotaCreditoProveedorService notaCreditoService) {
         this.compraService = compraService;
+        this.notaCreditoService = notaCreditoService;
     }
 
     /** Por proveedor: lista vigente, si se cerraron los pedidos y su compra. */
@@ -125,6 +127,30 @@ public class CompraController {
                                           @Valid @RequestBody com.distribuidora.compras.dto.RecibidoAManoRequest request,
                                           Principal principal) {
         return compraService.agregarRecibido(id, request, principal.getName());
+    }
+
+    @PutMapping("/{id}/recepcion/cobrado-sin-mandar/{itemListaId}")
+    public CompraResponse cobradoSinMandar(@PathVariable Long id, @PathVariable Long itemListaId,
+                                           @RequestParam int unidades, Principal principal) {
+        return compraService.marcarCobradoSinMandar(id, itemListaId, unidades, principal.getName());
+    }
+
+    @PostMapping("/{id}/notas-credito/{notaId}")
+    public CompraResponse aplicarNotaCredito(@PathVariable Long id, @PathVariable Long notaId, Principal principal) {
+        notaCreditoService.aplicar(id, notaId, principal.getName());
+        return compraService.detalle(id);
+    }
+
+    @DeleteMapping("/{id}/notas-credito/{notaId}")
+    public CompraResponse desaplicarNotaCredito(@PathVariable Long id, @PathVariable Long notaId, Principal principal) {
+        notaCreditoService.desaplicar(id, notaId, principal.getName());
+        return compraService.detalle(id);
+    }
+
+    /** Notas de crédito de proveedores que falta aplicar (lo que nos deben). */
+    @GetMapping("/notas-credito/pendientes")
+    public java.util.List<com.distribuidora.compras.dto.NotaCreditoProveedorResponse> notasCreditoPendientes() {
+        return notaCreditoService.pendientes();
     }
 
     @PutMapping("/{id}/recepcion")

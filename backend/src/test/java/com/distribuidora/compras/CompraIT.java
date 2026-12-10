@@ -422,6 +422,62 @@ class CompraIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void loCobradoYNoMandadoArmaUnaNotaDeCreditoQueSeAplicaEnLaCompraSiguiente() throws Exception {
+        long compraId = cerrar().get("id").asLong(); // B: 1 bulto de 10 a $50
+        mockMvc.perform(post("/api/compras/" + compraId + "/confirmar").header("Authorization", admin)).andExpect(status().isOk());
+        String marcar = "/api/compras/%d/recepcion/cobrado-sin-mandar/%d?unidades=%d";
+        // Antes de la recepción no se puede.
+        mockMvc.perform(put(marcar.formatted(compraId, itemB, 2)).header("Authorization", admin)).andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/a-mano").header("Authorization", admin)).andExpect(status().isOk());
+
+        // La gaseosa: el remito cobró 10 pero vinieron 8.
+        mockMvc.perform(put("/api/compras/" + compraId + "/recepcion").header("Authorization", admin).contentType("application/json")
+                .content("{\"items\":[{\"itemListaId\":%d,\"unidadesRecibidas\":8}]}".formatted(itemB))).andExpect(status().isOk());
+        JsonNode compra = json(mockMvc.perform(put(marcar.formatted(compraId, itemB, 2)).header("Authorization", admin))
+                .andExpect(status().isOk()));
+        assertThat(item(compra, itemB).get("cobradoSinMandar").asInt()).isEqualTo(2);
+        JsonNode nota = compra.get("notaCredito");
+        assertThat(nota.get("total").asDouble()).isEqualTo(100.0);
+        assertThat(nota.get("items")).hasSize(1);
+        assertThat(nota.get("compraAplicadaId").isNull()).isTrue();
+        assertThat(compra.get("creditosDisponibles")).isEmpty(); // no se aplica en la misma compra
+        long notaId = nota.get("id").asLong();
+        mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/cerrar").header("Authorization", admin)).andExpect(status().isOk());
+
+        // La compra siguiente al mismo proveedor la ve y la aplica.
+        long jabon = json(mockMvc.perform(post("/api/productos").header("Authorization", admin).contentType("application/json")
+                .content("{\"proveedorId\":%d,\"nombre\":\"JABON NC %s\",\"unidadesPorBulto\":6,\"costoUnitario\":75}"
+                        .formatted(proveedorId, sufijo)))).get("id").asLong();
+        long siguiente = json(mockMvc.perform(post("/api/compras/deposito").header("Authorization", admin).contentType("application/json")
+                .content("{\"proveedorId\":%d}".formatted(proveedorId))).andExpect(status().isOk())).get("id").asLong();
+        mockMvc.perform(put("/api/compras/" + siguiente + "/deposito/productos").header("Authorization", admin).contentType("application/json")
+                .content("{\"productoId\":%d,\"bultos\":2}".formatted(jabon))).andExpect(status().isOk());
+        JsonNode otra = json(mockMvc.perform(post("/api/compras/" + siguiente + "/confirmar").header("Authorization", admin))
+                .andExpect(status().isOk()));
+        assertThat(otra.get("creditosDisponibles")).hasSize(1);
+        assertThat(otra.get("totalAPagar").asDouble()).isEqualTo(900.0);
+        assertThat(json(mockMvc.perform(get("/api/compras/notas-credito/pendientes").header("Authorization", admin)))
+                .findValues("id").stream().anyMatch(v -> v.asLong() == notaId)).isTrue();
+
+        otra = json(mockMvc.perform(post("/api/compras/" + siguiente + "/notas-credito/" + notaId).header("Authorization", admin))
+                .andExpect(status().isOk()));
+        assertThat(otra.get("notasAplicadas")).hasSize(1);
+        assertThat(otra.get("creditosDisponibles")).isEmpty();
+        assertThat(otra.get("totalAPagar").asDouble()).isEqualTo(800.0);
+        // Ya aplicada: la compra de origen no puede cambiar lo marcado, ni se aplica dos veces.
+        mockMvc.perform(put(marcar.formatted(compraId, itemB, 3)).header("Authorization", admin)).andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/compras/" + siguiente + "/notas-credito/" + notaId).header("Authorization", admin))
+                .andExpect(status().isBadRequest());
+
+        // Desaplicar la deja disponible otra vez; sin nada marcado, la nota desaparece.
+        otra = json(mockMvc.perform(delete("/api/compras/" + siguiente + "/notas-credito/" + notaId).header("Authorization", admin))
+                .andExpect(status().isOk()));
+        assertThat(otra.get("totalAPagar").asDouble()).isEqualTo(900.0);
+        assertThat(json(mockMvc.perform(put(marcar.formatted(compraId, itemB, 0)).header("Authorization", admin))
+                .andExpect(status().isOk())).get("notaCredito").isNull()).isTrue();
+    }
+
+    @Test
     void laCompraParaElDepositoLlevaProductosCargadosAManoYTodoEntraAlStock() throws Exception {
         // Alta a mano: sin código de barras le pone uno interno; con código repetido no deja.
         JsonNode jabon = json(mockMvc.perform(post("/api/productos").header("Authorization", admin).contentType("application/json")

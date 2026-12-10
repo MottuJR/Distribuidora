@@ -39,7 +39,15 @@ public record CompraResponse(
         /** El proveedor vende por unidad: se pueden comprar unidades sueltas. */
         boolean vendeSuelto,
         /** Compra para el depósito: productos cargados a mano, no de la lista de la semana; todo va al stock. */
-        boolean deposito
+        boolean deposito,
+        /** La nota de crédito que generó esta compra (lo cobrado y no mandado), o null. */
+        NotaCreditoProveedorResponse notaCredito,
+        /** Notas de crédito del proveedor (de otras compras) que todavía se pueden aplicar en esta. */
+        List<NotaCreditoProveedorResponse> creditosDisponibles,
+        /** Las aplicadas en esta compra: se restan de lo que hay que pagar. */
+        List<NotaCreditoProveedorResponse> notasAplicadas,
+        /** Lo que hay que pagarle: el total del remito (o lo recibido, o lo estimado) menos las notas aplicadas. */
+        BigDecimal totalAPagar
 ) {
 
 

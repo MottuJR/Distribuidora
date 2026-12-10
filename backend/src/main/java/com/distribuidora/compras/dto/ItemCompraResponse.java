@@ -38,6 +38,8 @@ public record ItemCompraResponse(
         /** Proveedores que venden por unidad: unidades sueltas además de los bultos, y las sugeridas. */
         int unidadesSueltas,
         long sueltasSugeridas,
-        Long productoId
+        Long productoId,
+        /** Lo que el proveedor cobró en el remito y no mandó (va a la nota de crédito). */
+        int cobradoSinMandar
 ) {
 }

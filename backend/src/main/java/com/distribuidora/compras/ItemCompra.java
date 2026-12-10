@@ -47,6 +47,10 @@ public class ItemCompra {
     @Column(name = "destino_extra", length = 20)
     private DestinoExtra destinoExtra;
 
+    /** Lo que el proveedor cobró en el remito y no mandó (lo marca el dueño): va a la nota de crédito. */
+    @Column(name = "cobrado_sin_mandar", nullable = false)
+    private int cobradoSinMandar;
+
     protected ItemCompra() {
     }
 
@@ -73,6 +77,8 @@ public class ItemCompra {
     public java.math.BigDecimal getCostoRemito() { return costoRemito; }
     public void setCostoRemito(java.math.BigDecimal costoRemito) { this.costoRemito = costoRemito; }
     public DestinoExtra getDestinoExtra() { return destinoExtra; }
+    public int getCobradoSinMandar() { return cobradoSinMandar; }
+    public void setCobradoSinMandar(int cobradoSinMandar) { this.cobradoSinMandar = cobradoSinMandar; }
     public void setDestinoExtra(DestinoExtra destinoExtra) { this.destinoExtra = destinoExtra; }
 
     /** Costo real por unidad: el del remito si se cargó, si no el de la lista. */
