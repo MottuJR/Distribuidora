@@ -1,19 +1,22 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert, Button, Card, Checkbox, Flex, Input, InputNumber, Modal, Popconfirm, Select, Space, Statistic, Table, Tag, Typography, Upload,
   message,
 } from 'antd';
-import { ArrowLeftOutlined, CheckOutlined, EditOutlined, FilePdfOutlined, SearchOutlined, UndoOutlined, UploadOutlined } from '@ant-design/icons';
+import {
+  ArrowLeftOutlined, CheckOutlined, EditOutlined, FilePdfOutlined, PlusOutlined, SearchOutlined, UndoOutlined, UploadOutlined,
+} from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { Link } from 'react-router-dom';
 import {
-  actualizarRecepcion, cargarRemito, cerrarRecepcion, deshacerRecepcion, devolverFaltante, recibirAMano, sacarFaltante, verRemito,
+  actualizarRecepcion, agregarRecibido, cargarRemito, cerrarRecepcion, deshacerRecepcion, devolverFaltante, recibirAMano, sacarFaltante, verRemito,
   type CambioRecepcion,
 } from '../api/compras';
 import { mensajeDeError } from '../api/client';
 import { useEsCelular } from '../hooks/useEsCelular';
 import { ItemMovil } from './ItemMovil';
-import type { Compra, DestinoExtra, ItemCompra } from '../types';
+import { buscarProductos } from '../api/productos';
+import type { Compra, DestinoExtra, ItemCompra, Producto } from '../types';
 import { formatearFecha, formatearPesos, normalizar } from '../utils/formato';
 
 interface Props {
@@ -39,6 +42,7 @@ export function RecepcionCompra({ compra, onCambio }: Props) {
   const [ocupado, setOcupado] = useState(false);
   const [faltaDe, setFaltaDe] = useState<ItemCompra | null>(null);
   const [verSinProducto, setVerSinProducto] = useState(false);
+  const [agregarAbierto, setAgregarAbierto] = useState(false);
   const recibida = compra.estado === 'RECIBIDA';
   const editable = compra.estado === 'CONFIRMADA';
 
@@ -264,6 +268,7 @@ export function RecepcionCompra({ compra, onCambio }: Props) {
               Todo lo de más al depósito ({sinDecidir.length})
             </Button>
           )}
+          <Button icon={<PlusOutlined />} onClick={() => setAgregarAbierto(true)}>Agregar algo que llegó</Button>
           {subirRemito}
           <Popconfirm title="¿Volver atrás?"
             description={compra.faltantes.length > 0
@@ -325,6 +330,14 @@ export function RecepcionCompra({ compra, onCambio }: Props) {
         </>
       )}
 
+      {editable && (
+        <AgregarRecibido compra={compra} abierto={agregarAbierto} ocupado={ocupado} onCerrar={() => setAgregarAbierto(false)}
+          onAgregar={async (datos) => {
+            const c = await hacer(() => agregarRecibido(compra.id, datos), 'Agregado a lo que llegó');
+            if (c) setAgregarAbierto(false);
+          }} />
+      )}
+
       <SacarDePedidos item={faltaDe ? compra.items.find((i) => i.itemListaId === faltaDe.itemListaId) ?? null : null}
         ocupado={ocupado} onCerrar={() => setFaltaDe(null)}
         onSacar={async (pedidoId, unidades) => {
@@ -333,6 +346,91 @@ export function RecepcionCompra({ compra, onCambio }: Props) {
           if (it && it.faltaParaClientes === 0) setFaltaDe(null);
         }} />
     </Card>
+  );
+}
+
+interface DatosRecibido { productoId: number; bultos: number; unidades: number; costoUnitario: number | null }
+
+/** Algo que llegó y no figura (el remito no lo trae o el sistema no lo leyó): se elige el producto y cuánto vino. */
+function AgregarRecibido({ compra, abierto, ocupado, onCerrar, onAgregar }: {
+  compra: Compra;
+  abierto: boolean;
+  ocupado: boolean;
+  onCerrar: () => void;
+  onAgregar: (datos: DatosRecibido) => Promise<void>;
+}) {
+  const [productos, setProductos] = useState<Producto[] | null>(null);
+  const [datos, setDatos] = useState<Partial<DatosRecibido>>({ bultos: 1, unidades: 0 });
+
+  useEffect(() => {
+    if (!abierto || productos) return;
+    buscarProductos({ proveedorId: compra.proveedorId }).then(setProductos)
+      .catch((err) => message.error(mensajeDeError(err, 'No se pudieron cargar los productos')));
+  }, [abierto, productos, compra.proveedorId]);
+
+  const elegido = productos?.find((p) => p.id === datos.productoId);
+  const yaEsta = compra.items.find((i) => i.productoId === datos.productoId);
+  const unidades = elegido ? (datos.bultos ?? 0) * elegido.unidadesPorBulto + (datos.unidades ?? 0) : 0;
+
+  function cerrar() {
+    setDatos({ bultos: 1, unidades: 0 });
+    onCerrar();
+  }
+
+  return (
+    <Modal open={abierto} title="Agregar algo que llegó" onCancel={cerrar} okText="Agregar" cancelText="Cancelar"
+      okButtonProps={{ disabled: !elegido || unidades <= 0, loading: ocupado }}
+      onOk={() => void onAgregar({ productoId: datos.productoId!, bultos: datos.bultos ?? 0, unidades: datos.unidades ?? 0,
+        costoUnitario: datos.costoUnitario ?? null }).then(() => setDatos({ bultos: 1, unidades: 0 }))}>
+      <Typography.Paragraph type="secondary">
+        Para lo que vino y no figura en la recepción porque el remito no lo trae o no se leyó. Si el producto ya está en la
+        lista de abajo, se le suma. {compra.deposito ? '' : 'Tiene que estar en la lista de esta compra.'} Si volvés a cargar
+        el remito, se borra lo agregado a mano.
+      </Typography.Paragraph>
+      <Flex vertical gap={12}>
+        <Flex vertical gap={4}>
+          <span>Producto de {compra.proveedorNombre}</span>
+          <Select showSearch allowClear placeholder="Buscar por nombre o código" loading={productos == null}
+            value={datos.productoId} style={{ width: '100%' }}
+            filterOption={(input, o) => normalizar(String(o?.label ?? '')).includes(normalizar(input))}
+            options={(productos ?? []).map((p) => ({
+              value: p.id,
+              label: `${p.nombre}${p.presentacion ? ` ${p.presentacion}` : ''} · bulto x ${p.unidadesPorBulto} · ${p.codigoBarras}`,
+            }))}
+            onChange={(v?: number) => setDatos({ bultos: datos.bultos ?? 1, unidades: datos.unidades ?? 0, productoId: v,
+              costoUnitario: undefined })} />
+          {yaEsta && (
+            <Typography.Text type="secondary">
+              Ya figura: llegó {yaEsta.unidadesRecibidas ?? 0} u. (comprado {yaEsta.unidadesCompradas} u.). Se le suma lo que pongas.
+            </Typography.Text>
+          )}
+        </Flex>
+        <Flex gap={12} wrap>
+          <Flex vertical gap={4}>
+            <span>Bultos</span>
+            <InputNumber min={0} precision={0} value={datos.bultos} style={{ width: 90 }} inputMode="numeric"
+              onChange={(v) => setDatos({ ...datos, bultos: v ?? 0 })} />
+          </Flex>
+          <Flex vertical gap={4}>
+            <span>Unidades sueltas</span>
+            <InputNumber min={0} precision={0} value={datos.unidades} style={{ width: 110 }} inputMode="numeric"
+              onChange={(v) => setDatos({ ...datos, unidades: v ?? 0 })} />
+          </Flex>
+          <Flex vertical gap={4}>
+            <span>Costo por unidad</span>
+            <InputNumber min={0.01} precision={2} prefix="$" style={{ width: 140 }} inputMode="decimal"
+              value={datos.costoUnitario ?? undefined}
+              placeholder={elegido ? String(Math.round(elegido.costoUnitario * 100) / 100) : undefined}
+              onChange={(v) => setDatos({ ...datos, costoUnitario: v ?? null })} />
+          </Flex>
+        </Flex>
+        {elegido && (
+          <Typography.Text>
+            Llegaron <b>{unidades} u.</b>{datos.costoUnitario == null && ' · costo: el de la lista'}
+          </Typography.Text>
+        )}
+      </Flex>
+    </Modal>
   );
 }
 

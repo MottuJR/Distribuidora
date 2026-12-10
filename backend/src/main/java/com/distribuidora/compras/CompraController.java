@@ -120,6 +120,13 @@ public class CompraController {
         return compraService.recibirAMano(id, principal.getName());
     }
 
+    @PostMapping("/{id}/recepcion/productos")
+    public CompraResponse agregarRecibido(@PathVariable Long id,
+                                          @Valid @RequestBody com.distribuidora.compras.dto.RecibidoAManoRequest request,
+                                          Principal principal) {
+        return compraService.agregarRecibido(id, request, principal.getName());
+    }
+
     @PutMapping("/{id}/recepcion")
     public CompraResponse actualizarRecepcion(@PathVariable Long id, @Valid @RequestBody RecepcionRequest request,
                                               Principal principal) {

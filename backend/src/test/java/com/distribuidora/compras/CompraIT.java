@@ -389,6 +389,39 @@ class CompraIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void loQueLlegoYNoFiguraEnElRemitoSeAgregaAMano() throws Exception {
+        long compraId = cerrar().get("id").asLong(); // B: 1 bulto de 10 para 3 pedidas
+        mockMvc.perform(post("/api/compras/" + compraId + "/confirmar").header("Authorization", admin)).andExpect(status().isOk());
+        String agregar = "{\"productoId\":%d,\"bultos\":%d,\"unidades\":%d,\"costoUnitario\":%s}";
+        long productoB = item(detalle(compraId), itemB).get("productoId").asLong();
+        // Antes de empezar la recepción no se puede.
+        mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/productos").header("Authorization", admin)
+                .contentType("application/json").content(agregar.formatted(productoB, 1, 0, "null"))).andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/a-mano").header("Authorization", admin)).andExpect(status().isOk());
+        // El remito no traía la gaseosa: figura que no llegó.
+        mockMvc.perform(put("/api/compras/" + compraId + "/recepcion").header("Authorization", admin).contentType("application/json")
+                .content("{\"items\":[{\"itemListaId\":%d,\"unidadesRecibidas\":0}]}".formatted(itemB))).andExpect(status().isOk());
+
+        // Llegó igual: 1 bulto y 2 sueltas a $48.
+        JsonNode b = item(json(mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/productos").header("Authorization", admin)
+                .contentType("application/json").content(agregar.formatted(productoB, 1, 2, "48")))
+                .andExpect(status().isOk())), itemB);
+        assertThat(b.get("unidadesRecibidas").asInt()).isEqualTo(12);
+        assertThat(b.get("costoRemito").asDouble()).isEqualTo(48.0);
+        assertThat(b.get("extra").asInt()).isEqualTo(2); // sobre lo comprado (10)
+
+        // Un producto de otro proveedor no.
+        long otroProveedor = json(mockMvc.perform(post("/api/proveedores").header("Authorization", admin)
+                .contentType("application/json").content("{\"nombre\":\"Otro " + sufijo + "\"}"))).get("id").asLong();
+        long ajeno = json(mockMvc.perform(post("/api/productos").header("Authorization", admin).contentType("application/json")
+                .content("{\"proveedorId\":%d,\"nombre\":\"AJENO %s\",\"unidadesPorBulto\":6,\"costoUnitario\":10}"
+                        .formatted(otroProveedor, sufijo)))).get("id").asLong();
+        mockMvc.perform(post("/api/compras/" + compraId + "/recepcion/productos").header("Authorization", admin)
+                .contentType("application/json").content(agregar.formatted(ajeno, 1, 0, "null"))).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void laCompraParaElDepositoLlevaProductosCargadosAManoYTodoEntraAlStock() throws Exception {
         // Alta a mano: sin código de barras le pone uno interno; con código repetido no deja.
         JsonNode jabon = json(mockMvc.perform(post("/api/productos").header("Authorization", admin).contentType("application/json")

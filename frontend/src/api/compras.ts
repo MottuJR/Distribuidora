@@ -70,6 +70,11 @@ export async function actualizarRecepcion(id: number, items: CambioRecepcion[]):
   return (await apiClient.put<Compra>(`/api/compras/${id}/recepcion`, { items })).data;
 }
 
+/** Llegó algo que no está en la recepción (no vino en el remito o no se leyó). Se suma a lo que ya figure. */
+export async function agregarRecibido(id: number, datos: { productoId: number; bultos: number; unidades: number; costoUnitario: number | null }): Promise<Compra> {
+  return (await apiClient.post<Compra>(`/api/compras/${id}/recepcion/productos`, datos)).data;
+}
+
 export async function sacarFaltante(id: number, pedidoId: number, itemListaId: number, unidades: number): Promise<Compra> {
   return (await apiClient.post<Compra>(`/api/compras/${id}/recepcion/faltantes`, { pedidoId, itemListaId, unidades })).data;
 }

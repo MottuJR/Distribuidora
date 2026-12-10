@@ -522,6 +522,52 @@ public class CompraService {
         return detalle(compra);
     }
 
+    /**
+     * Llegó algo que no está en la recepción (el remito no lo trae o no se leyó): se carga a mano. Tiene que ser un
+     * producto de la lista de esta compra (en la compra para el depósito, cualquiera del proveedor). Si ya está en la
+     * recepción, se le suma lo que llegó.
+     */
+    @Transactional
+    public CompraResponse agregarRecibido(Long compraId, com.distribuidora.compras.dto.RecibidoAManoRequest request, String emailUsuario) {
+        Compra compra = obtener(compraId);
+        exigirConfirmada(compra);
+        if (compra.getItems().stream().allMatch(i -> i.getUnidadesRecibidas() == null)) {
+            throw new ValidacionNegocioException("Primero cargá el remito o empezá la recepción a mano");
+        }
+        Producto producto = productoService.obtener(request.productoId());
+        if (!producto.getProveedor().getId().equals(compra.getProveedor().getId())) {
+            throw new ValidacionNegocioException(producto.getNombre() + " no es de " + compra.getProveedor().getNombre());
+        }
+        ItemLista item = listaService.itemsDe(compra.getLista().getId()).stream()
+                .filter(i -> i.getProducto().getId().equals(producto.getId())).findFirst()
+                .orElse(null);
+        if (item == null) {
+            if (!esDeposito(compra)) {
+                throw new ValidacionNegocioException(producto.getNombre() + " no está en la lista de esta compra: "
+                        + "para que entre al depósito, cargalo con una compra para el depósito");
+            }
+            BigDecimal costo = request.costoUnitario() != null
+                    ? request.costoUnitario().setScale(4, RoundingMode.HALF_UP) : producto.getCostoUnitario();
+            item = listaService.itemDeposito(compra.getLista(), producto, costo);
+        }
+        int unidades = request.bultos() * item.getUnidadesPorBulto() + request.unidades();
+        if (unidades <= 0) throw new ValidacionNegocioException("Poné cuántos bultos o unidades llegaron");
+        ItemLista elegido = item;
+        ItemCompra ic = compra.getItems().stream().filter(i -> i.getItemLista().getId().equals(elegido.getId())).findFirst()
+                .orElseGet(() -> {
+                    ItemCompra nuevo = new ItemCompra(compra, elegido, 0);
+                    nuevo.setUnidadesRecibidas(0);
+                    compra.getItems().add(nuevo);
+                    return nuevo;
+                });
+        ic.setUnidadesRecibidas((ic.getUnidadesRecibidas() == null ? 0 : ic.getUnidadesRecibidas()) + unidades);
+        if (request.costoUnitario() != null) ic.setCostoRemito(request.costoUnitario().setScale(2, RoundingMode.HALF_UP));
+        auditoriaService.registrar(emailUsuario, "Compra", compraId, AccionAuditoria.ACTUALIZAR,
+                "Llegó (cargado a mano): " + unidades + " u. de " + producto.getNombre()
+                        + (request.costoUnitario() != null ? " a $" + request.costoUnitario().setScale(2, RoundingMode.HALF_UP) + " c/u" : ""));
+        return detalle(compra);
+    }
+
     /** Lo que no vino: el dueño elige a qué pedido sacárselo. */
     @Transactional
     public CompraResponse sacarFaltante(Long compraId, FaltanteRequest request, String emailUsuario) {
