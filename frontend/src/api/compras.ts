@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import type { Compra, DestinoExtra, ListaSemana } from '../types';
+import type { Compra, DestinoExtra, ListaSemana, NotaCreditoProveedor } from '../types';
 
 export async function semanaCompras(): Promise<ListaSemana[]> {
   return (await apiClient.get<ListaSemana[]>('/api/compras/semana')).data;
@@ -81,6 +81,30 @@ export async function sacarFaltante(id: number, pedidoId: number, itemListaId: n
 
 export async function devolverFaltante(id: number, faltanteId: number): Promise<Compra> {
   return (await apiClient.delete<Compra>(`/api/compras/${id}/recepcion/faltantes/${faltanteId}`)).data;
+}
+
+/** Recibe un renglón del remito que no está en la lista: con un producto del proveedor o (null) creándolo con los datos del remito. */
+export async function recibirSinProducto(id: number, renglonId: number, productoId: number | null): Promise<Compra> {
+  return (await apiClient.post<Compra>(`/api/compras/${id}/recepcion/sin-producto/${renglonId}`, { productoId })).data;
+}
+
+/** Unidades que el proveedor cobró en el remito y no mandó (0 = ninguna): arma la nota de crédito de la compra. */
+export async function marcarCobradoSinMandar(id: number, itemListaId: number, unidades: number): Promise<Compra> {
+  return (await apiClient.put<Compra>(`/api/compras/${id}/recepcion/cobrado-sin-mandar/${itemListaId}`, null,
+    { params: { unidades } })).data;
+}
+
+export async function aplicarNotaCredito(id: number, notaId: number): Promise<Compra> {
+  return (await apiClient.post<Compra>(`/api/compras/${id}/notas-credito/${notaId}`)).data;
+}
+
+export async function desaplicarNotaCredito(id: number, notaId: number): Promise<Compra> {
+  return (await apiClient.delete<Compra>(`/api/compras/${id}/notas-credito/${notaId}`)).data;
+}
+
+/** Notas de crédito de proveedores que todavía no se aplicaron (lo que nos deben). */
+export async function notasCreditoPendientes(): Promise<NotaCreditoProveedor[]> {
+  return (await apiClient.get<NotaCreditoProveedor[]>('/api/compras/notas-credito/pendientes')).data;
 }
 
 /** Reabre la recepción cerrada para corregirla: sale del depósito lo que entró con la compra. */

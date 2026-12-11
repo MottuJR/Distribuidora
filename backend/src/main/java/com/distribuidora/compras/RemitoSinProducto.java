@@ -50,6 +50,7 @@ public class RemitoSinProducto {
     }
 
     public Long getId() { return id; }
+    public Long getCompraId() { return compraId; }
     public String getCodigos() { return codigos; }
     public String getDescripcion() { return descripcion; }
     public int getUnidadesPorBulto() { return unidadesPorBulto; }

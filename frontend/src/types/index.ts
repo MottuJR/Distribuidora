@@ -448,6 +448,30 @@ export interface ItemCompra {
   unidadesSueltas: number;
   sueltasSugeridas: number;
   productoId: number;
+  /** Lo que el proveedor cobró en el remito y no mandó (va a la nota de crédito). */
+  cobradoSinMandar: number;
+}
+
+/** Nota de crédito de un proveedor: lo que cobró en el remito de una compra y no mandó. */
+export interface NotaCreditoProveedor {
+  id: number;
+  proveedorId: number;
+  proveedorNombre: string;
+  /** La compra que la generó. */
+  compraId: number;
+  fecha: string;
+  total: number;
+  /** En qué compra se descontó (null = todavía a favor). */
+  compraAplicadaId: number | null;
+  aplicadaEl: string | null;
+  items: {
+    productoId: number;
+    descripcion: string;
+    presentacion: string | null;
+    unidades: number;
+    precioUnitario: number;
+    subtotal: number;
+  }[];
 }
 
 export interface Compra {
@@ -479,15 +503,26 @@ export interface Compra {
   vendeSuelto: boolean;
   /** Compra para el depósito: productos cargados a mano; todo lo que llega va al stock. */
   deposito: boolean;
+  /** La nota de crédito que generó esta compra (lo cobrado y no mandado). */
+  notaCredito: NotaCreditoProveedor | null;
+  /** Notas del proveedor (de otras compras) que se pueden aplicar en esta. */
+  creditosDisponibles: NotaCreditoProveedor[];
+  notasAplicadas: NotaCreditoProveedor[];
+  /** Total del remito (o lo recibido, o lo estimado) menos las notas aplicadas. */
+  totalAPagar: number | null;
 }
 
 /** Renglón del remito que no está en la lista del proveedor. */
 export interface RemitoSinProducto {
+  id: number;
   codigos: string;
   descripcion: string;
   unidadesPorBulto: number;
   bultos: number;
   precioUnitario: number;
+  /** Un producto del proveedor con alguno de esos códigos (no está en la lista de la semana). */
+  sugeridoId: number | null;
+  sugeridoNombre: string | null;
 }
 
 /** Lo que se le sacó a un pedido porque el mayorista no lo entregó. */

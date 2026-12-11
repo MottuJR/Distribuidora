@@ -129,6 +129,13 @@ public class CompraController {
         return compraService.agregarRecibido(id, request, principal.getName());
     }
 
+    @PostMapping("/{id}/recepcion/sin-producto/{renglonId}")
+    public CompraResponse recibirSinProducto(@PathVariable Long id, @PathVariable Long renglonId,
+                                             @RequestBody com.distribuidora.compras.dto.RecibirSinProductoRequest request,
+                                             Principal principal) {
+        return compraService.recibirSinProducto(id, renglonId, request.productoId(), principal.getName());
+    }
+
     @PostMapping("/{id}/recepcion/reabrir")
     public CompraResponse reabrirRecepcion(@PathVariable Long id, Principal principal) {
         return compraService.reabrirRecepcion(id, principal.getName());

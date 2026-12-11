@@ -4,14 +4,16 @@ import { InboxOutlined, LockOutlined, ShoppingCartOutlined } from '@ant-design/i
 import type { ColumnsType } from 'antd/es/table';
 import { useNavigate } from 'react-router-dom';
 import { AppLayout } from '../layout/AppLayout';
-import { cerrarPedidos, historialCompras, nuevaCompraDeposito, semanaCompras } from '../api/compras';
+import { cerrarPedidos, historialCompras, notasCreditoPendientes, nuevaCompraDeposito, semanaCompras } from '../api/compras';
+import { ItemMovil } from '../components/ItemMovil';
+import { DetalleNotaProveedor } from '../components/NotasCreditoCompra';
 import { listarProveedores } from '../api/proveedores';
 import { bultosDeLaSemana } from '../api/pedidos';
 import { BultosAbiertos } from '../components/BultosAbiertos';
 import type { BultoConsolidado } from '../types';
 import { mensajeDeError } from '../api/client';
-import type { Compra, ListaSemana, Proveedor } from '../types';
-import { formatearFecha, normalizar } from '../utils/formato';
+import type { Compra, ListaSemana, NotaCreditoProveedor, Proveedor } from '../types';
+import { formatearFecha, formatearPesos, normalizar } from '../utils/formato';
 
 /** Cierre de la toma de pedidos por proveedor y compras al mayorista. */
 export function ComprasPage() {
@@ -20,6 +22,7 @@ export function ComprasPage() {
   const [historial, setHistorial] = useState<Compra[]>([]);
   const [cargando, setCargando] = useState(true);
   const [bultos, setBultos] = useState<BultoConsolidado[] | null>(null);
+  const [notasPendientes, setNotasPendientes] = useState<NotaCreditoProveedor[]>([]);
   // Compra para el depósito: se elige el proveedor y se arma a mano.
   const [proveedores, setProveedores] = useState<Proveedor[] | null>(null);
   const [eligiendo, setEligiendo] = useState(false);
@@ -55,6 +58,7 @@ export function ComprasPage() {
   useEffect(cargar, [cargar]);
   useEffect(() => {
     bultosDeLaSemana().then(setBultos).catch(() => setBultos([]));
+    notasCreditoPendientes().then(setNotasPendientes).catch(() => undefined);
   }, []);
 
   async function cerrar(l: ListaSemana) {
@@ -118,6 +122,23 @@ export function ComprasPage() {
         </Card>
         {/* Antes de cerrar: los medios bultos y quién los pidió, para llamar al cliente o sacarlos. */}
         <BultosAbiertos filas={bultos ?? []} cargando={bultos == null} />
+        {notasPendientes.length > 0 && (
+          <Card size="small"
+            title={`Notas de crédito a favor: ${formatearPesos(notasPendientes.reduce((s, n) => s + n.total, 0))}`}>
+            <Typography.Paragraph type="secondary">
+              Lo que los proveedores cobraron y no mandaron. Se aplica en la próxima compra a cada uno (en la compra,
+              "Crédito a favor para aplicar").
+            </Typography.Paragraph>
+            {notasPendientes.map((n) => (
+              <ItemMovil key={n.id} onClick={() => navigate(`/compras/${n.compraId}`)}
+                titulo={<>{n.proveedorNombre} — {formatearPesos(n.total)}</>}
+                detalle={<>
+                  <div>Compra N° {n.compraId} · {formatearFecha(n.fecha)}</div>
+                  <DetalleNotaProveedor nota={n} />
+                </>} />
+            ))}
+          </Card>
+        )}
         <Card title="Historial de compras" size="small">
           <Table size="small" rowKey="id" dataSource={historial} pagination={{ pageSize: 10 }}
             onRow={(c) => ({ onClick: () => navigate(`/compras/${c.id}`), style: { cursor: 'pointer' } })}

@@ -124,6 +124,24 @@ public class ProductoService {
      * Alta a mano (productos que no vienen en la lista de la semana, o para el control del depósito). Queda
      * revisado (lo cargó el dueño). Sin código de barras se le pone uno interno: MAN-000123 (con el id).
      */
+    /** Productos del proveedor con alguno de estos códigos (con o sin ceros adelante), por código sin ceros. */
+    @Transactional(readOnly = true)
+    public Map<String, Producto> porCodigos(Long proveedorId, java.util.Collection<String> codigos) {
+        java.util.Set<String> variantes = new java.util.HashSet<>();
+        for (String c : codigos) {
+            String sin = c.strip().replaceFirst("^0+", "");
+            if (sin.isEmpty()) continue;
+            variantes.add(sin);
+            for (int largo = sin.length() + 1; largo <= 14; largo++) variantes.add("0".repeat(largo - sin.length()) + sin);
+        }
+        Map<String, Producto> res = new java.util.HashMap<>();
+        if (variantes.isEmpty()) return res;
+        for (Producto p : productoRepository.findByProveedorIdAndCodigoBarrasIn(proveedorId, variantes)) {
+            res.putIfAbsent(p.getCodigoBarras().replaceFirst("^0+", ""), p);
+        }
+        return res;
+    }
+
     @Transactional
     public ProductoResponse crear(CrearProductoRequest request, String emailUsuario) {
         Proveedor proveedor = proveedorService.obtener(request.proveedorId());

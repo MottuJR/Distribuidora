@@ -9,14 +9,14 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import { Link } from 'react-router-dom';
 import {
-  actualizarRecepcion, agregarRecibido, cargarRemito, cerrarRecepcion, deshacerRecepcion, devolverFaltante, reabrirRecepcion, recibirAMano, sacarFaltante, verRemito,
+  actualizarRecepcion, agregarRecibido, cargarRemito, cerrarRecepcion, deshacerRecepcion, devolverFaltante, marcarCobradoSinMandar, reabrirRecepcion, recibirSinProducto, recibirAMano, sacarFaltante, verRemito,
   type CambioRecepcion,
 } from '../api/compras';
 import { mensajeDeError } from '../api/client';
 import { useEsCelular } from '../hooks/useEsCelular';
 import { ItemMovil } from './ItemMovil';
 import { buscarProductos } from '../api/productos';
-import type { Compra, DestinoExtra, ItemCompra, Producto } from '../types';
+import type { Compra, DestinoExtra, ItemCompra, Producto, RemitoSinProducto } from '../types';
 import { formatearFecha, formatearPesos, normalizar } from '../utils/formato';
 
 interface Props {
@@ -29,7 +29,7 @@ const comprado = (i: ItemCompra) => i.unidadesCompradas;
 const distintos = (a: number, b: number) => Math.abs(a - b) > Math.max(0.01, b * 0.0005);
 const precioDistinto = (i: ItemCompra) => i.costoRemito != null && distintos(i.costoRemito, i.costoUnitario);
 const conNovedad = (i: ItemCompra) =>
-  i.unidadesRecibidas !== comprado(i) || precioDistinto(i) || i.faltaParaClientes > 0 || i.extra > 0;
+  i.unidadesRecibidas !== comprado(i) || precioDistinto(i) || i.faltaParaClientes > 0 || i.extra > 0 || i.cobradoSinMandar > 0;
 
 /**
  * Recepción de lo que entregó el mayorista: se carga el remito (PDF) o se empieza a mano, se
@@ -43,8 +43,12 @@ export function RecepcionCompra({ compra, onCambio }: Props) {
   const [faltaDe, setFaltaDe] = useState<ItemCompra | null>(null);
   const [verSinProducto, setVerSinProducto] = useState(false);
   const [agregarAbierto, setAgregarAbierto] = useState(false);
+  const [cobradoDe, setCobradoDe] = useState<ItemCompra | null>(null);
+  const [recibiendo, setRecibiendo] = useState<RemitoSinProducto | null>(null);
   const recibida = compra.estado === 'RECIBIDA';
   const editable = compra.estado === 'CONFIRMADA';
+  // Lo cobrado y no mandado se marca también con la recepción cerrada, mientras su nota no se haya aplicado.
+  const notaAplicada = compra.notaCredito?.compraAplicadaId != null;
 
   async function hacer(fn: () => Promise<Compra>, ok?: string) {
     setOcupado(true);
@@ -69,7 +73,14 @@ export function RecepcionCompra({ compra, onCambio }: Props) {
       destinoExtra: i.destinoExtra,
       ...cambio,
     };
-    void hacer(() => actualizarRecepcion(compra.id, [datos]));
+    void hacer(() => actualizarRecepcion(compra.id, [datos])).then((c) => {
+      const nuevo = c?.items.find((x) => x.itemListaId === i.itemListaId);
+      if (nuevo && nuevo.cobradoSinMandar !== i.cobradoSinMandar) {
+        message.info(nuevo.cobradoSinMandar > 0
+          ? `${i.nombre}: como llegó más, "cobrado y no vino" quedó en ${nuevo.cobradoSinMandar} u.`
+          : `${i.nombre}: llegó todo lo cobrado, se sacó de la nota de crédito`);
+      }
+    });
   }
 
   const subirRemito = (
@@ -112,10 +123,35 @@ export function RecepcionCompra({ compra, onCambio }: Props) {
     })
     : soloNovedades && !recibida ? compra.items.filter(conNovedad) : compra.items;
   const sinDecidir = compra.items.filter((i) => i.extra > 0 && !i.destinoExtra);
+  // Lo cobrado y no mandado ya está explicado (va a la nota de crédito): no cuenta como diferencia.
+  const enNota = compra.notaCredito?.total ?? 0;
   const diferenciaTotal = compra.remitoTotal != null && compra.totalRecibido != null
-    ? compra.remitoTotal - compra.totalRecibido : 0;
+    ? compra.remitoTotal - compra.totalRecibido - enNota : 0;
 
-  const estado = (i: ItemCompra) => {
+  const cobrado = (i: ItemCompra) => {
+    if (i.unidadesRecibidas == null) return null;
+    if (i.cobradoSinMandar > 0) {
+      return (
+        <Tag color="volcano" style={{ cursor: notaAplicada ? undefined : 'pointer' }}
+          title={notaAplicada ? 'La nota ya se aplicó en otra compra' : 'Cambiar'}
+          onClick={notaAplicada ? undefined : () => setCobradoDe(i)}>
+          Cobrado y no vino: {i.cobradoSinMandar} u.{notaAplicada ? '' : ' ✎'}
+        </Tag>
+      );
+    }
+    return notaAplicada ? null : (
+      <Button size="small" type="link" style={{ padding: 0 }} onClick={() => setCobradoDe(i)}>Cobrado y no vino</Button>
+    );
+  };
+
+  const estado = (i: ItemCompra) => (
+    <Space size={4} wrap>
+      {estadoBase(i)}
+      {cobrado(i)}
+    </Space>
+  );
+
+  const estadoBase = (i: ItemCompra) => {
     if (i.faltaParaClientes > 0) {
       return (
         <Space size={4} wrap>
@@ -215,7 +251,10 @@ export function RecepcionCompra({ compra, onCambio }: Props) {
     >
       <Flex gap={esCelular ? 16 : 40} wrap style={{ marginBottom: 12 }}>
         {compra.remitoTotal != null && <Statistic title="Total del remito" value={formatearPesos(compra.remitoTotal)} />}
-        <Statistic title={recibida ? 'Total pagado' : 'Total de lo recibido'} value={formatearPesos(compra.totalRecibido)} />
+        <Statistic title="Total de lo recibido" value={formatearPesos(compra.totalRecibido)} />
+        {compra.totalAPagar != null && (compra.notaCredito || compra.notasAplicadas.length > 0) && (
+          <Statistic title="A pagar al proveedor" value={formatearPesos(compra.totalAPagar)} />
+        )}
         <Statistic title="Estimado al comprar" value={formatearPesos(compra.totalCosto)} />
         {!recibida && (
           <Statistic title="Falta resolver" value={`${compra.pendientes} producto${compra.pendientes === 1 ? '' : 's'}`}
@@ -225,19 +264,29 @@ export function RecepcionCompra({ compra, onCambio }: Props) {
 
       {!recibida && Math.abs(diferenciaTotal) >= 1 && (
         <Alert type="info" showIcon style={{ marginBottom: 12 }}
-          title={`El total del remito y el de lo recibido difieren en ${formatearPesos(diferenciaTotal)}`}
-          description="Es lo que vino de más y se devuelve, o algo del remito que no está en la lista. Revisalo con el mayorista." />
+          title={diferenciaTotal > 0
+            ? `El remito cobra ${formatearPesos(diferenciaTotal)} más que lo recibido${enNota ? ' (sin contar lo cobrado y no vino)' : ''}`
+            : `Lo recibido vale ${formatearPesos(-diferenciaTotal)} más que lo que cobra el remito`}
+          description={diferenciaTotal > 0
+            ? 'Puede ser lo que vino de más y se devuelve, algo del remito que no está en la lista, o algo que cobró y no mandó y falta marcar con "Cobrado y no vino". Revisalo con el mayorista.'
+            : 'Llegó algo que el remito no cobra (cargado con "Agregar algo que llegó") o con otro precio. Revisalo con el mayorista.'} />
       )}
       {compra.sinProducto.length > 0 && (
         <Alert type="warning" showIcon style={{ marginBottom: 12 }}
           title={`${compra.sinProducto.length} renglones del remito no están en la lista del proveedor`}
           description={
-            <Flex vertical gap={2}>
-              <span>No se pueden vender ni guardar en el depósito: si son productos nuevos, van a estar en la próxima lista.</span>
-              {compra.sinProducto.slice(0, verSinProducto ? undefined : 5).map((s, n) => (
-                <span key={n}>
-                  {s.descripcion} — {s.bultos} b. x {s.unidadesPorBulto} u. a {formatearPesos(s.precioUnitario)} ({s.codigos})
-                </span>
+            <Flex vertical gap={4}>
+              <span>
+                No los pedimos (un reemplazo, algo nuevo u otro código).
+                {editable && ' Con "Recibir" pasan a la recepción como los demás: al depósito o se devuelven, y si los cobró y no los mandó, a la nota de crédito.'}
+              </span>
+              {compra.sinProducto.slice(0, verSinProducto ? undefined : 5).map((s) => (
+                <Flex key={s.id} gap={8} align="center" wrap>
+                  <span>
+                    {s.descripcion} — {s.bultos} b. x {s.unidadesPorBulto} u. a {formatearPesos(s.precioUnitario)} ({s.codigos})
+                  </span>
+                  {editable && <Button size="small" onClick={() => setRecibiendo(s)}>Recibir</Button>}
+                </Flex>
               ))}
               {compra.sinProducto.length > 5 && (
                 <Button type="link" size="small" style={{ padding: 0, alignSelf: 'flex-start' }}
@@ -352,6 +401,22 @@ export function RecepcionCompra({ compra, onCambio }: Props) {
           }} />
       )}
 
+      {recibiendo && <RecibirRenglon key={recibiendo.id} compra={compra} renglon={recibiendo} ocupado={ocupado}
+        onCerrar={() => setRecibiendo(null)}
+        onRecibir={async (productoId) => {
+          const c = await hacer(() => recibirSinProducto(compra.id, recibiendo.id, productoId), 'Recibido: decidí si va al depósito o se devuelve');
+          if (c) setRecibiendo(null);
+        }} />}
+
+      {cobradoDe && <CobradoSinMandar key={cobradoDe.itemListaId}
+        item={compra.items.find((i) => i.itemListaId === cobradoDe.itemListaId) ?? cobradoDe}
+        ocupado={ocupado} onCerrar={() => setCobradoDe(null)}
+        onGuardar={async (unidades) => {
+          const c = await hacer(() => marcarCobradoSinMandar(compra.id, cobradoDe!.itemListaId, unidades),
+            unidades > 0 ? 'Anotado en la nota de crédito del proveedor' : 'Sacado de la nota de crédito');
+          if (c) setCobradoDe(null);
+        }} />}
+
       <SacarDePedidos item={faltaDe ? compra.items.find((i) => i.itemListaId === faltaDe.itemListaId) ?? null : null}
         ocupado={ocupado} onCerrar={() => setFaltaDe(null)}
         onSacar={async (pedidoId, unidades) => {
@@ -398,7 +463,7 @@ function AgregarRecibido({ compra, abierto, ocupado, onCerrar, onAgregar }: {
         costoUnitario: datos.costoUnitario ?? null }).then(() => setDatos({ bultos: 1, unidades: 0 }))}>
       <Typography.Paragraph type="secondary">
         Para lo que vino y no figura en la recepción porque el remito no lo trae o no se leyó. Si el producto ya está en la
-        lista de abajo, se le suma. {compra.deposito ? '' : 'Tiene que estar en la lista de esta compra.'} Si volvés a cargar
+        lista de abajo, se le suma; si no estaba en la lista (un reemplazo), entra como "vino de más". Si volvés a cargar
         el remito, se borra lo agregado a mano.
       </Typography.Paragraph>
       <Flex vertical gap={12}>
@@ -483,6 +548,99 @@ function SacarDePedidos({ item, ocupado, onCerrar, onSacar }: {
             ) : <Tag>No se puede</Tag>} />
         );
       })}
+    </Modal>
+  );
+}
+
+/** Cuántas unidades de un producto cobró el proveedor en el remito y no mandó (van a la nota de crédito). */
+function CobradoSinMandar({ item, ocupado, onCerrar, onGuardar }: {
+  item: ItemCompra;
+  ocupado: boolean;
+  onCerrar: () => void;
+  onGuardar: (unidades: number) => void;
+}) {
+  const [unidades, setUnidades] = useState<number | null>(item.cobradoSinMandar || null);
+  // Lo que figura como llegado (con lo ya marcado): no se puede marcar más que eso.
+  const figura = (item.unidadesRecibidas ?? 0) + item.cobradoSinMandar;
+  const precio = item.costoRemito ?? item.costoUnitario;
+  return (
+    <Modal open title={`Cobrado y no vino — ${item.nombre}`} onCancel={onCerrar} confirmLoading={ocupado}
+      okText="Guardar" cancelText="Cancelar" okButtonProps={{ disabled: unidades == null }}
+      onOk={() => unidades != null && onGuardar(unidades)}
+      footer={(_, { OkBtn, CancelBtn }) => (
+        <>
+          {item.cobradoSinMandar > 0 && <Button danger loading={ocupado} onClick={() => onGuardar(0)}>Quitar</Button>}
+          <CancelBtn />
+          <OkBtn />
+        </>
+      )}>
+      <Typography.Paragraph type="secondary">
+        Lo que el proveedor te cobró en el remito pero no mandó: se descuenta de lo que llegó (no entra al depósito) y va a
+        la nota de crédito de esta compra, que se aplica en la próxima compra a este proveedor. Lo que no vino y tampoco
+        te cobraron se corrige en "Llegó".
+      </Typography.Paragraph>
+      <Flex gap={12} align="center" wrap>
+        <InputNumber autoFocus min={1} max={figura} precision={0} value={unidades} onChange={(v) => setUnidades(v)} suffix="u."
+          style={{ width: 120 }} />
+        <span>× {formatearPesos(precio)} = <b>{formatearPesos(precio * (unidades ?? 0))}</b></span>
+      </Flex>
+      <Typography.Text type="secondary" style={{ display: 'block', marginTop: 8, fontSize: 12 }}>
+        Comprado {item.unidadesCompradas} u. · figura como llegado {figura} u. → llegó {figura - (unidades ?? 0)} u.
+        · bulto x {item.unidadesPorBulto}
+      </Typography.Text>
+    </Modal>
+  );
+}
+
+/** Recibir un renglón del remito que no está en la lista: es un producto del proveedor o uno nuevo con los datos del remito. */
+function RecibirRenglon({ compra, renglon, ocupado, onCerrar, onRecibir }: {
+  compra: Compra;
+  renglon: RemitoSinProducto;
+  ocupado: boolean;
+  onCerrar: () => void;
+  onRecibir: (productoId: number | null) => void;
+}) {
+  const [productos, setProductos] = useState<Producto[] | null>(null);
+  const [nuevo, setNuevo] = useState(renglon.sugeridoId == null);
+  const [productoId, setProductoId] = useState<number | undefined>(renglon.sugeridoId ?? undefined);
+  useEffect(() => {
+    buscarProductos({ proveedorId: compra.proveedorId }).then(setProductos)
+      .catch((err) => message.error(mensajeDeError(err, 'No se pudieron cargar los productos')));
+  }, [compra.proveedorId]);
+  const unidades = renglon.bultos * renglon.unidadesPorBulto;
+  return (
+    <Modal open title="Recibir lo que trajo el remito" onCancel={onCerrar} okText="Recibir" cancelText="Cancelar"
+      okButtonProps={{ disabled: !nuevo && productoId == null, loading: ocupado }}
+      onOk={() => onRecibir(nuevo ? null : productoId!)}>
+      <Typography.Paragraph>
+        <b>{renglon.descripcion}</b><br />
+        {renglon.bultos} b. x {renglon.unidadesPorBulto} u. = {unidades} u. a {formatearPesos(renglon.precioUnitario)} · código {renglon.codigos}
+      </Typography.Paragraph>
+      <Flex vertical gap={12}>
+        <Checkbox checked={!nuevo} onChange={(e) => setNuevo(!e.target.checked)}>Es un producto que ya tenemos de {compra.proveedorNombre}</Checkbox>
+        {!nuevo && (
+          <Select showSearch placeholder="Buscar por nombre o código" loading={productos == null} value={productoId}
+            style={{ width: '100%' }}
+            filterOption={(input, o) => normalizar(String(o?.label ?? '')).includes(normalizar(input))}
+            options={(productos ?? []).map((p) => ({
+              value: p.id,
+              label: `${p.nombre}${p.presentacion ? ` ${p.presentacion}` : ''} · bulto x ${p.unidadesPorBulto} · ${p.codigoBarras}`,
+            }))}
+            onChange={(v: number) => setProductoId(v)} />
+        )}
+        {nuevo && (
+          <Typography.Text type="secondary">
+            Se crea el producto con los datos del remito (nombre, código, bulto y costo). Después lo podés revisar en Productos.
+          </Typography.Text>
+        )}
+        {renglon.sugeridoId != null && (
+          <Typography.Text type="secondary">Por el código parece ser: {renglon.sugeridoNombre}</Typography.Text>
+        )}
+        <Typography.Text type="secondary">
+          Entra a la recepción con {unidades} u. que no compramos: elegís si van al depósito o se devuelven, y si las cobró y no
+          las mandó, las marcás con "Cobrado y no vino". No aparece en la lista de la semana de los clientes.
+        </Typography.Text>
+      </Flex>
     </Modal>
   );
 }

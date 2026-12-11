@@ -52,6 +52,8 @@ public record CompraResponse(
 
 
     /** Renglón del remito que no está en la lista del proveedor. */
-    public record SinProducto(String codigos, String descripcion, int unidadesPorBulto, int bultos, BigDecimal precioUnitario) {
+    /** sugeridoId/sugeridoNombre: un producto del proveedor con alguno de esos códigos (no está en la lista de la semana). */
+    public record SinProducto(Long id, String codigos, String descripcion, int unidadesPorBulto, int bultos, BigDecimal precioUnitario,
+                              Long sugeridoId, String sugeridoNombre) {
     }
 }

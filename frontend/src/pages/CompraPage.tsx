@@ -17,6 +17,7 @@ import { mensajeDeError } from '../api/client';
 import type { Compra, ItemCompra, Producto } from '../types';
 import { formatearFecha, formatearPesos, normalizar } from '../utils/formato';
 import { RecepcionCompra } from '../components/RecepcionCompra';
+import { NotasCreditoCompra } from '../components/NotasCreditoCompra';
 
 /** Diferencia entre lo que se compra y lo pedido, con los bultos que está editando el usuario. */
 function Diferencia({ valor }: { valor: number }) {
@@ -334,6 +335,7 @@ export function CompraPage() {
           }} />
 
         {compra.estado !== 'BORRADOR' && <RecepcionCompra compra={compra} onCambio={aplicar} />}
+        <NotasCreditoCompra compra={compra} onCambio={aplicar} />
 
         {/* Con la recepción empezada, lo que importa está arriba. */}
         {!compra.recepcionIniciada && <Card

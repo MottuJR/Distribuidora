@@ -111,6 +111,23 @@ public class StockService {
     }
 
     /**
+     * Corrección de una compra ya recibida (ej.: se marcó cobrado y no vino): entra (delta positivo) o sale (negativo,
+     * solo si sigue en el depósito) como movimiento de esa compra.
+     */
+    @Transactional
+    public void corregirCompra(Producto producto, int delta, BigDecimal costoUnitario, int unidadesPorBulto, String presentacion,
+                               Long compraId, String motivo, String emailUsuario) {
+        if (delta == 0) return;
+        Stock stock = stockRepository.findParaMover(producto.getId()).orElse(null);
+        if (delta < 0 && (stock == null || stock.getCantidad() + delta < 0)) {
+            throw new ValidacionNegocioException("De " + producto.getNombre() + " quedan " + (stock == null ? 0 : stock.getCantidad())
+                    + " u. en el depósito: ya se vendió o se usó lo que entró con esta compra");
+        }
+        if (stock == null) stock = new Stock(producto, costoUnitario, unidadesPorBulto, presentacion);
+        mover(stock, delta, TipoMovimientoStock.COMPRA, compraId, null, motivo, emailUsuario);
+    }
+
+    /**
      * Se reabre la recepción de una compra: sale del depósito lo que entró con ella. Si parte ya se vendió o se usó,
      * no se puede (el stock quedaría negativo).
      */
