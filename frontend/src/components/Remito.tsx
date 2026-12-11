@@ -12,7 +12,8 @@ export function Remito({ pedido, cliente, conPrecios }: { pedido: Pedido; client
       <header>
         <section className="remito-cliente">
           <div className="remito-cliente-nombre">CLIENTE: {cliente.nombre}</div>
-          {cliente.direccion && <div>DIRECCIÓN: {[cliente.direccion, cliente.localidad].filter(Boolean).join(', ')}</div>}
+          {cliente.direccion && <div>DIRECCIÓN: {cliente.direccion}</div>}
+          {cliente.localidad && <div>LOCALIDAD: {cliente.localidad}</div>}
           <div>FECHA DE EMISIÓN: {new Date(pedido.fecha).toLocaleDateString('es-AR')}</div>
           {cliente.telefono && <div>TELÉFONO: {cliente.telefono}</div>}
           {cliente.cuit && <div>CUIT: {cliente.cuit}</div>}
