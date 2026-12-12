@@ -38,6 +38,7 @@ export function Remito({ pedido, cliente, conPrecios }: { pedido: Pedido; client
             <th>Total u.</th>
             <th>Descripción</th>
             {conPrecios && <th className="num">Precio u.</th>}
+            {conPrecios && <th className="num">Desc.</th>}
             {conPrecios && <th className="num">Subtotal</th>}
           </tr>
         </thead>
@@ -48,11 +49,9 @@ export function Remito({ pedido, cliente, conPrecios }: { pedido: Pedido; client
               <td className="num">{i.cantidadTotal}</td>
               <td>{i.descripcion}{i.presentacion ? ` ${i.presentacion}` : ''}</td>
               {conPrecios && (
-                <td className="num">
-                  {formatearPesos(i.precioUnitario)}
-                  {i.descuentoPorcentaje > 0 && <div style={{ fontSize: 11 }}>({i.descuentoPorcentaje}% desc.)</div>}
-                </td>
+                <td className="num">{formatearPesos(i.descuentoPorcentaje > 0 ? (i.precioManual ?? i.precioLista) : i.precioUnitario)}</td>
               )}
+              {conPrecios && <td className="num">{i.descuentoPorcentaje > 0 ? `${i.descuentoPorcentaje.toLocaleString('es-AR')}%` : '0'}</td>}
               {conPrecios && <td className="num">{formatearPesos(i.subtotal)}</td>}
             </tr>
           ))}
@@ -60,7 +59,7 @@ export function Remito({ pedido, cliente, conPrecios }: { pedido: Pedido; client
         {conPrecios && (
           <tfoot>
             <tr>
-              <td colSpan={4} className="num"><strong>TOTAL</strong></td>
+              <td colSpan={5} className="num"><strong>TOTAL</strong></td>
               <td className="num"><strong>{formatearPesos(pedido.total)}</strong></td>
             </tr>
           </tfoot>
